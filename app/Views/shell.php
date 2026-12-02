@@ -1,12 +1,14 @@
 <?php
 /** @var array $user @var string $csrf @var string $base @var callable $can */
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
+// Feature flag: set 'features' => ['assets' => false] in config/config.php to bring back the old Workstations page.
+$assetsOn = (bool)\Saip\Config::get('features.assets', true);
 // group => [[tab, icon, label, permission, badge id, badge colour]]
 $nav = [
     'Overview' => [
         ['overview', 'gauge', 'Executive Dashboard', 'dashboard.read'],
         ['inventory', 'server', 'AI Fleet Inventory', 'inventory.read', 'bShadow', 'danger'],
-        ['workstations', 'monitor', 'Workstations', 'workstations.read'],
+        $assetsOn ? ['assets', 'monitor', 'Assets & Workstations', 'assets.read'] : ['workstations', 'monitor', 'Workstations', 'workstations.read'],
         ['adoption', 'sprout', 'AI Adoption', 'adoption.read'],
         ['reports', 'line-chart', 'Reports & Analytics', 'reports.read'],
     ],
@@ -130,6 +132,7 @@ $ico = static fn (string $id, string $cls = 'i'): string => '<svg class="' . $cl
 <script src="<?= $base ?>/assets/fqdn.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/fqdn.js') ?>"></script>
 <script src="<?= $base ?>/assets/reports.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/reports.js') ?>"></script>
 <script src="<?= $base ?>/assets/admin.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/admin.js') ?>"></script>
+<script src="<?= $base ?>/assets/assets.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/assets.js') ?>"></script>
 <script src="<?= $base ?>/assets/activity.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/activity.js') ?>"></script>
 <script src="<?= $base ?>/assets/integrations.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/integrations.js') ?>"></script>
 <script src="<?= $base ?>/assets/app.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/app.js') ?>"></script>

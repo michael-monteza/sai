@@ -219,7 +219,9 @@ final class FleetModule extends Controller
             Db::run("DELETE FROM ai_usage_events WHERE collector_id IN ($ph)", $ids);
             Db::run("DELETE FROM network_connection_events WHERE collector_id IN ($ph)", $ids);
             if (!$dataOnly) {
-                Db::run("DELETE FROM collectors WHERE tenant_id = ? AND id IN ($ph)", array_merge([$t], $ids));   // heartbeats cascade
+                // A Discovered agent asset disappears with its agent; a Managed one stays in the register and simply has no agent any more.
+                Db::run("DELETE FROM assets WHERE tenant_id = ? AND source = 'agent' AND state <> 'managed' AND collector_id IN ($ph)", array_merge([$t], $ids));
+                Db::run("DELETE FROM collectors WHERE tenant_id = ? AND id IN ($ph)", array_merge([$t], $ids));   // heartbeats cascade; assets.collector_id is set to NULL
                 // Keep department mapping / discovery hits only while another collector still uses the same computer name.
                 $gone = [];
                 foreach ($names as $n) if (!Db::val('SELECT 1 FROM collectors WHERE tenant_id = ? AND computer_name = ?', [$t, $n])) $gone[] = $n;

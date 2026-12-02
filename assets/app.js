@@ -1,5 +1,5 @@
 /* ---------------- shell ---------------- */
-const TABS = { guide, overview, inventory, risk, workstations, adoption, reports, registry, fqdn: () => { S.regView = 'fqdn'; location.hash = '#registry'; }, discovery, governance, iso, collectors, integrations, audit, users, companies, authentication };
+const TABS = { guide, overview, inventory, risk, workstations, assets: assetsView, adoption, reports, registry, fqdn: () => { S.regView = 'fqdn'; location.hash = '#registry'; }, discovery, governance, iso, collectors, integrations, audit, users, companies, authentication };
 
 async function boot() {
   S.me = await api('GET', 'me'); S.csrf = S.me.csrf;
@@ -22,6 +22,7 @@ async function boot() {
 
 async function route() {
   const tab = (location.hash || '#overview').slice(1);
+  if (tab === 'workstations' && document.querySelector('.sidebar a[data-tab="assets"]')) { location.replace('#assets'); return; }   // Workstations is now part of Assets
   const fn = TABS[tab] || overview;
   document.querySelectorAll('.sidebar a').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
   $('#sidebar').classList.remove('open');
@@ -318,7 +319,7 @@ async function guide() {
     ${step(2, 'Decide what is approved', 'Open <a href="#inventory">AI Fleet Inventory</a>. For each tool your company allows, click <b>Manage → Sanction tool</b>. Add any missing tool with <b>Register AI System</b>. Anything left as Shadow is reported as unapproved.')}
     ${step(3, 'Give services an owner and a data class', 'In <i>Manage</i> set the owner, purpose, data classification and the three risk sliders. This drives the risk score and the ISO 42001 asset record.')}
     ${step(4, 'Install the collector on a pilot workstation', 'Follow <a href="#" data-go="g-collect">Install the collector on workstations</a> below: one command (<code>Install-Collector.ps1</code>) installs Sysmon, enrolls the PC and schedules the collector. Start with one or two machines and confirm events arrive before rolling out.')}
-    ${step(5, 'Map computers to departments', 'In <a href="#workstations">Workstations</a> open a computer and save its department. Adoption and department comparisons depend on this.')}
+    ${step(5, 'Map computers to departments', 'In <a href="#assets">Assets &amp; Workstations</a> open a computer and save its department. Adoption and department comparisons depend on this.')}
     ${step(6, 'Work through the ISO 42001 register', 'In <a href="#iso">ISO 42001 Readiness</a> mark a control compliant only when you can record its evidence. The score and tier update as you go.')}`)}
 
   ${sec('collect', 'fa-satellite-dish', 'Install the collector on workstations', `

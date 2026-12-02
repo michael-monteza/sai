@@ -20,7 +20,7 @@ param(
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '2.0.0'
+$CollectorVersion = '2.1.0'
 Add-Type -AssemblyName System.Security
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -100,6 +100,23 @@ function Get-Mac {
     } catch { }
     return $null
 }
+# Serial number (BIOS) and machine GUID let the server recognise the same device across re-installs and spreadsheet imports. Neither is a user identity.
+# Set "collectDeviceIdentity": false in collector.config.json to stop sending them.
+function Get-DeviceIdentity {
+    $id = @{}
+    if ($cfg.collectDeviceIdentity -eq $false) { return $id }
+    try {
+        $sn = [string](Get-CimInstance -ClassName Win32_BIOS -ErrorAction Stop).SerialNumber
+        $sn = $sn.Trim()
+        if ($sn.Length -ge 1 -and $sn.Length -le 64 -and $sn -match '^[A-Za-z0-9][A-Za-z0-9._/ -]*$' -and
+            $sn -notmatch '^(0+|default string|to be filled by o\.e\.m\.?|system serial number|none|n/a|123456789|unknown)$') { $id.serial_number = $sn }
+    } catch { }
+    try {
+        $g = [string](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name MachineGuid -ErrorAction Stop).MachineGuid
+        if ($g -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') { $id.machine_guid = $g.ToLower() }
+    } catch { }
+    return $id
+}
 function Get-WorkstationIp {
     try {
         $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -ne '127.0.0.1' } | Select-Object -First 1
@@ -150,6 +167,7 @@ try {
     if (-not $apiKey) {
         $reg = @{ computer_name = $env:COMPUTERNAME; collector_uuid = $state.collectorUuid; collector_version = $CollectorVersion }
         $mac = Get-Mac; if ($mac) { $reg.mac_address = $mac }
+        foreach ($kv in (Get-DeviceIdentity).GetEnumerator()) { $reg[$kv.Key] = $kv.Value }
         $r = Invoke-Saip 'POST' 'collector/register' $reg @{ 'X-Enrollment-Key' = $cfg.enrollmentKey }
         Save-ApiKey $r.api_key; Save-State $state
         $apiKey = $r.api_key
@@ -275,6 +293,7 @@ try {
              spool_depth = (Get-SpoolFiles).Count; failed_submissions = [int]$state.failedSubmissions }
     if ($state.lastError) { $hb.last_error = [string]$state.lastError; $hb.status = 'degraded' }
     if ($wsIp) { $hb.workstation_ip = $wsIp }
+    foreach ($kv in (Get-DeviceIdentity).GetEnumerator()) { $hb[$kv.Key] = $kv.Value }
     Invoke-Saip 'POST' 'collector/heartbeat' $hb $auth | Out-Null
     if ((Get-SpoolFiles).Count -eq 0) { $state.lastError = $null }      # healthy again
     Save-State $state

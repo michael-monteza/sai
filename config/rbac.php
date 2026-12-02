@@ -6,13 +6,13 @@ return [
     'roles' => [
         'super_admin' => ['label' => 'Platform administrator', 'rank' => 4, 'permissions' => ['*']],
         'it_admin'    => ['label' => 'IT administrator', 'rank' => 3, 'permissions' => [
-            'dashboard.read', 'inventory.*', 'registry.*', 'discovery.*', 'workstations.*', 'collectors.*', 'monitoring.write', 'retention.write',
+            'dashboard.read', 'inventory.*', 'registry.*', 'discovery.*', 'workstations.*', 'assets.*', 'collectors.*', 'monitoring.write', 'retention.write',
             'governance.*', 'iso.*', 'adoption.*', 'reports.read', 'audit.read', 'users.*', 'integrations.*']],
         'auditor'     => ['label' => 'Auditor (read-only + audit)', 'rank' => 2, 'permissions' => [
-            'dashboard.read', 'inventory.read', 'registry.read', 'discovery.read', 'workstations.read', 'collectors.read', 'governance.read',
+            'dashboard.read', 'inventory.read', 'registry.read', 'discovery.read', 'workstations.read', 'assets.read', 'collectors.read', 'governance.read',
             'iso.read', 'adoption.read', 'reports.read', 'audit.read']],
         'viewer'      => ['label' => 'Management viewer', 'rank' => 1, 'permissions' => [
-            'dashboard.read', 'inventory.read', 'registry.read', 'discovery.read', 'workstations.read', 'collectors.read', 'governance.read',
+            'dashboard.read', 'inventory.read', 'registry.read', 'discovery.read', 'workstations.read', 'assets.read', 'collectors.read', 'governance.read',
             'iso.read', 'adoption.read', 'reports.read']],
     ],
     'password_min_length' => 12,

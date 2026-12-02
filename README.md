@@ -18,6 +18,7 @@ More documentation: **[AdminGuide-README.md](AdminGuide-README.md)** (production
 - **Multi-company**: every customer (tenant) has its own registry, workstations, events, users and enrollment key.
 - **AI inventory and registry**: services and DNS names with registrar, purpose, category, data class and risk; ships with the Top-100 AI services and about 54 well-known ones. Inventory shows what was *detected* or added by hand; the full registry is managed separately.
 - **Discovery**: unknown AI-looking domains seen on workstations, ready to classify or exclude.
+- **Assets & Workstations**: one register of every device (Managed or Discovered), with observed AI activity for devices that have an agent. See [Asset register](#asset-register).
 - **Workstations and events**: per-computer history, per-service workstation lists, searchable, filterable, server-paged event log, local-time display.
 - **Governance**: sanction / review / block decisions, policies, access-request queue, ISO 42001 control assessment and score.
 - **Reports and exports**: sanctioned vs unsanctioned trend, department adoption, coverage; CSV and XLSX.
@@ -106,7 +107,7 @@ Choose *Fresh install with demo data* in the wizard, or run `php tools/loaddemod
 2. **AI Services & DNS Registry / Inventory**: review the loaded services and **Sanction** the tools your company allows. Anything detected and not sanctioned is reported as *Shadow*.
 3. **Collectors & Monitoring** → **New enrollment key** (if you need another) and **Download collector package**.
 4. Install the collector on a pilot workstation (next section), then **Authorize** it in Collectors & Monitoring.
-5. Map computers to departments in **Workstations**; work through **ISO 42001 Readiness**.
+5. Review the devices in **Assets & Workstations** and map them to departments; work through **ISO 42001 Readiness**.
 6. Optional: Google sign-in (Administration → Authentication), SIEM/webhooks (Operations), retention (Settings).
 
 ---
@@ -133,7 +134,7 @@ Choose *Fresh install with demo data* in the wizard, or run `php tools/loaddemod
    5. sets the browser machine policies so Chrome/Edge/Brave/Firefox lookups are visible,
    6. enrolls the PC and runs the collector once,
    7. schedules `SAIP-AI-Usage-Collector` every 5 minutes as SYSTEM.
-4. In the console, **Collectors & Monitoring → Authorize** the PC (status Pending → Authorized). The workstation then appears under **Workstations** within minutes.
+4. In the console, **Collectors & Monitoring → Authorize** the PC (status Pending → Authorized). The PC then appears under **Assets & Workstations** (state *Discovered*) within minutes.
 5. **Verify** on the PC (browse to an AI site first, then):
    ```powershell
    C:\Tools\SaipCollector\Show-SysmonDns.ps1 -Match 'chrome|msedge' -Minutes 10
@@ -200,6 +201,16 @@ Then authorize the PC again in **Collectors & Monitoring**. If the log says `Inv
 | ChatGPT/Gemini not on network view | expected: shared CDN addresses; DNS detection is used |
 
 ---
+
+## Asset register
+
+**Assets & Workstations** replaces the former Workstations page and keeps all of its features (history, event log, department mapping, clear data, delete agent).
+
+- **One row per device.** A device that has an agent shows its AI activity for the last 30 days. A device without one shows "no agent": AI use on it is **not observed**.
+- **States.** A newly registered agent arrives as **Discovered**. Existing collectors became Discovered assets when version 2.1.0 was installed. (Adopting, linking and ignoring come in the next release.)
+- **Identity.** Collector 2.1.0 also reports the BIOS **serial number** and Windows **machine GUID**, used to recognise the same device later. They are not user identities. Set `"collectDeviceIdentity": false` in `collector.config.json` to stop sending them. Older collectors keep working and simply report neither.
+- **Personal data.** Each asset can hold an employee reference, department, and optionally an employee **name and email**. Name and email are only shown to roles holding `assets.pii.read` (IT administrators and platform administrators; auditors and viewers never receive them). They are entered by an administrator, never collected from the PC, and the audit log records which fields changed but not the values. Windows usernames are still not collected.
+- **Rollback switch.** Set `'features' => ['assets' => false]` in `config/config.php` to show the old Workstations page again. The data is not changed.
 
 ## Upgrade
 

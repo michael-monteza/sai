@@ -24,6 +24,12 @@ final class Validator
         return strtoupper(str_replace('-', ':', $v));
     }
 
+    /** Device serial number as reported by firmware; letters, digits and . _ - / space only. */
+    public static function serial(mixed $v): ?string
+    {
+        return is_string($v) && preg_match('/^[A-Za-z0-9][A-Za-z0-9._\/ -]{0,63}$/', trim($v)) ? trim($v) : null;
+    }
+
     public static function hostname(mixed $v): ?string
     {
         if (!is_string($v)) {

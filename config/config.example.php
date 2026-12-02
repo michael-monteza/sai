@@ -35,6 +35,9 @@ return [
 
     'collector_offline_after_minutes' => 15,
 
+    // Feature flags. 'assets' => false brings back the separate Workstations page instead of Assets & Workstations.
+    'features' => ['assets' => true],
+
     // Event viewer (events.php) is restricted to these client IPs until Phase 4 login exists.
     'viewer_allowed_ips' => ['127.0.0.1', '::1'],
 

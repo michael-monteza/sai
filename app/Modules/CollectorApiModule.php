@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Saip\Modules;
 
 use Psr\Http\Message\{ResponseInterface as Response, ServerRequestInterface as Request};
-use Saip\{ApiException, Audit, Config, Db, DomainRegistry, EventBus, IpIntel, RateLimiter, Validator};
+use Saip\{ApiException, Assets, Audit, Config, Db, DomainRegistry, EventBus, IpIntel, RateLimiter, Validator};
 use Saip\Http\Controller;
 use Saip\Middleware\CollectorAuth;
 use Slim\Routing\RouteCollectorProxy as Group;
@@ -38,6 +38,8 @@ final class CollectorApiModule extends Controller
         $uuid = Validator::uuid($b['collector_uuid'] ?? null);
         $mac = isset($b['mac_address']) && $b['mac_address'] !== '' ? Validator::mac($b['mac_address']) : null;
         $ver = Validator::version($b['collector_version'] ?? '1.0.0');
+        $serial = Validator::serial($b['serial_number'] ?? null);          // optional; improves asset matching
+        $guid = Validator::uuid($b['machine_guid'] ?? null);
         $errors = [];
         if ($name === null) $errors['computer_name'] = 'invalid';
         if ($uuid === null) $errors['collector_uuid'] = 'invalid';
@@ -49,8 +51,9 @@ final class CollectorApiModule extends Controller
         }
         $key = CollectorAuth::newApiKey();
         $status = Config::get('auto_authorize', false) ? 'authorized' : 'pending';
-        Db::run('INSERT INTO collectors (tenant_id, computer_name, mac_address, collector_uuid, api_key_hash, status, collector_version, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
-            [$tenant['id'], $name, $mac, $uuid, CollectorAuth::hashKey($key), $status, $ver]);
+        Db::run('INSERT INTO collectors (tenant_id, computer_name, mac_address, serial_number, machine_guid, collector_uuid, api_key_hash, status, collector_version, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
+            [$tenant['id'], $name, $mac, $serial, $guid, $uuid, CollectorAuth::hashKey($key), $status, $ver]);
+        Assets::ensureForCollector(Db::insertId());
         Audit::log('system:register', 'collector_registered', $uuid, ['computer_name' => $name, 'status' => $status], (int)$tenant['id']);
         return $this->json($res, [
             'status' => $status, 'company' => $tenant['name'], 'collector_uuid' => $uuid,
@@ -70,9 +73,12 @@ final class CollectorApiModule extends Controller
         $ip = isset($b['workstation_ip']) && is_string($b['workstation_ip']) && filter_var($b['workstation_ip'], FILTER_VALIDATE_IP) ? $b['workstation_ip'] : null;
         Db::run('INSERT INTO collector_heartbeats (collector_id, collector_version, status, config_version, spool_depth, failed_submissions, last_error) VALUES (?,?,?,?,?,?,?)',
             [$c['id'], $ver, $status, $cfg, $spool, $failed, $err]);
+        $serial = Validator::serial($b['serial_number'] ?? null); $guid = Validator::uuid($b['machine_guid'] ?? null);
         Db::run('UPDATE collectors SET collector_version = ?, last_seen = UTC_TIMESTAMP(), config_version_applied = COALESCE(?, config_version_applied),
-                 spool_depth = COALESCE(?, spool_depth), failed_submissions = COALESCE(?, failed_submissions), last_error = ?, workstation_ip = COALESCE(?, workstation_ip) WHERE id = ?',
-            [$ver, $cfg, $spool, $failed, $err, $ip, $c['id']]);
+                 spool_depth = COALESCE(?, spool_depth), failed_submissions = COALESCE(?, failed_submissions), last_error = ?, workstation_ip = COALESCE(?, workstation_ip),
+                 serial_number = COALESCE(?, serial_number), machine_guid = COALESCE(?, machine_guid) WHERE id = ?',
+            [$ver, $cfg, $spool, $failed, $err, $ip, $serial, $guid, $c['id']]);
+        Assets::ensureForCollector((int)$c['id']);   // agents registered before the asset register existed get their asset here
         return $this->json($res, ['status' => 'ok', 'server_time_utc' => gmdate('Y-m-d\TH:i:s\Z'), 'config_version' => DomainRegistry::version((int)$c['tenant_id'])]);
     }
 

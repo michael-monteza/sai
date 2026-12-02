@@ -5,7 +5,7 @@ namespace Saip;
 
 use Saip\Http\ErrorHandler;
 use Saip\Middleware\{ConsoleSession, RequestContext, SecurityHeaders};
-use Saip\Modules\{AdminModule, AnalyticsModule, CollectorApiModule, DiscoveryModule, FleetModule, GovernanceModule, IntegrationsModule, InventoryModule, PagesModule, RegistryModule, SettingsModule, SiemModule, SysmonModule};
+use Saip\Modules\{AdminModule, AnalyticsModule, AssetsModule, CollectorApiModule, DiscoveryModule, FleetModule, GovernanceModule, IntegrationsModule, InventoryModule, PagesModule, RegistryModule, SettingsModule, SiemModule, SysmonModule};
 use Slim\App;
 use Slim\Factory\AppFactory;
 use Slim\Routing\RouteCollectorProxy as Group;
@@ -14,7 +14,7 @@ use Slim\Routing\RouteCollectorProxy as Group;
 final class Kernel
 {
     /** Console modules: each registers its own routes and per-route permissions. */
-    private const CONSOLE_MODULES = [AdminModule::class, InventoryModule::class, RegistryModule::class, DiscoveryModule::class, FleetModule::class, GovernanceModule::class, AnalyticsModule::class, SettingsModule::class, IntegrationsModule::class, SysmonModule::class];
+    private const CONSOLE_MODULES = [AdminModule::class, InventoryModule::class, RegistryModule::class, DiscoveryModule::class, FleetModule::class, AssetsModule::class, GovernanceModule::class, AnalyticsModule::class, SettingsModule::class, IntegrationsModule::class, SysmonModule::class];
 
     public static function create(): App
     {

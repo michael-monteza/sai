@@ -37,7 +37,8 @@ final class Rbac
                 if ($p !== '*' && !str_ends_with($p, '.*')) $all[$p] = true;
             }
         }
-        foreach (['inventory', 'registry', 'discovery', 'workstations', 'collectors', 'governance', 'iso', 'adoption', 'users', 'tenants', 'integrations'] as $a) {
+        $all['assets.pii.read'] = true;   // names and emails of employees: admins only
+        foreach (['inventory', 'registry', 'discovery', 'workstations', 'assets', 'collectors', 'governance', 'iso', 'adoption', 'users', 'tenants', 'integrations'] as $a) {
             foreach (['read', 'write', 'delete'] as $x) $all["$a.$x"] = true;
         }
         foreach (['monitoring.write', 'retention.write', 'audit.read', 'reports.read', 'dashboard.read', 'settings.auth'] as $p) $all[$p] = true;

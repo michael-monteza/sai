@@ -8,6 +8,7 @@
   "maxEventsPerRun": 5000,
   "firstRunLookbackMinutes": 10,
   "collectMacAddress": true,
+  "collectDeviceIdentity": true,
   "retryAttempts": 4,
   "retryBaseDelaySeconds": 5,
   "spoolMaxFiles": 500

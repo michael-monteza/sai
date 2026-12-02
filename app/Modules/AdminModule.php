@@ -255,7 +255,7 @@ final class AdminModule extends Controller
             Db::run('DELETE FROM collectors WHERE tenant_id = ?', [$id]);          // heartbeats + connection events cascade
             Db::run('DELETE FROM ai_services WHERE tenant_id = ?', [$id]);         // domains cascade
             Db::run('DELETE FROM discovered_domain_hosts WHERE discovered_id IN (SELECT id FROM discovered_domains WHERE tenant_id = ?)', [$id]);
-            foreach (['discovered_domains', 'access_requests', 'policies', 'iso_controls', 'employee_inventory', 'settings', 'admin_users'] as $tb) Db::run("DELETE FROM $tb WHERE tenant_id = ?", [$id]);
+            foreach (['assets', 'discovered_domains', 'access_requests', 'policies', 'iso_controls', 'employee_inventory', 'settings', 'admin_users'] as $tb) Db::run("DELETE FROM $tb WHERE tenant_id = ?", [$id]);
             Db::run('DELETE FROM tenants WHERE id = ?', [$id]);
             $pdo->commit();
         } catch (\Throwable $e) { $pdo->rollBack(); throw $e; }

@@ -233,8 +233,33 @@ try {
     [$c, ] = call('POST', 'console/monitoring', ['network_events' => false], $A, $jarA);
     [, $cf2] = call('GET', 'collector/config', null, $H); check('address list is not sent when network connections are off', !isset($cf2['ip_rules']));
 
-    echo "Delete (CRUD)\n";
+    echo "Asset register\n";
     $V = ['X-CSRF-Token' => $csrfV]; $B = ['X-CSRF-Token' => $csrfB];
+    [$c, $as] = call('GET', 'console/assets', null, [], $jarA);
+    $myAsset = null; foreach ($as['assets'] ?? [] as $x) if ($x['hostname'] === strtoupper("ZT-WS-$sfx")) $myAsset = $x;
+    check('registered collector appears as a Discovered agent asset', $c === 200 && $myAsset && $myAsset['state'] === 'discovered' && $myAsset['source'] === 'agent' && (int)$myAsset['collector_id'] === (int)$col['id'], json_encode($myAsset));
+    check('asset carries the AI activity of its agent', $myAsset && (int)$myAsset['events_30d'] >= 2, json_encode($myAsset['events_30d'] ?? null));
+    [, $asB] = call('GET', 'console/assets', null, [], $jarB); check('other company cannot see the asset', count($asB['assets'] ?? []) === 0, json_encode($asB['assets'] ?? null));
+    [$c, $asV] = call('GET', 'console/assets', null, [], $jarV); check('viewer can read assets', $c === 200 && count($asV['assets'] ?? []) === 1, (string)$c);
+    check('viewer never receives employee name or email', !array_key_exists('employee_email', $asV['assets'][0] ?? []) && !array_key_exists('employee_name', $asV['assets'][0] ?? []) && ($asV['pii'] ?? true) === false);
+    check('admin receives the personal fields', ($as['pii'] ?? false) === true && array_key_exists('employee_email', $myAsset ?? []));
+    $aid = (int)($myAsset['id'] ?? 0);
+    [$c, ] = call('POST', "console/assets/$aid", ['department' => 'Hacked'], $V, $jarV); check('viewer cannot edit an asset (403)', $c === 403, (string)$c);
+    [$c, ] = call('POST', "console/assets/$aid", ['department' => 'Hacked'], $B, $jarB); check('other company cannot edit the asset (404)', $c === 404, (string)$c);
+    [$c, ] = call('POST', "console/assets/$aid", ['department' => 'Finance', 'employee_reference' => 'E-1', 'employee_name' => 'Pat Example', 'employee_email' => 'not-an-email'], $A, $jarA); check('invalid email rejected (422)', $c === 422, (string)$c);
+    [$c, ] = call('POST', "console/assets/$aid", ['department' => 'Finance', 'employee_reference' => 'E-1', 'employee_name' => 'Pat Example', 'employee_email' => "pat.$sfx@example.com"], $A, $jarA); check('asset edited', $c === 200, (string)$c);
+    $ar = Db::one('SELECT department, employee_name, employee_email FROM assets WHERE id = ?', [$aid]);
+    check('asset fields saved', ($ar['department'] ?? '') === 'Finance' && ($ar['employee_email'] ?? '') === "pat.$sfx@example.com");
+    check('department mapping kept in step for analytics', Db::val('SELECT department FROM employee_inventory WHERE tenant_id = ? AND computer_name = ?', [$tA['id'], strtoupper("ZT-WS-$sfx")]) === 'Finance');
+    $audit = (string)Db::val("SELECT details FROM audit_logs WHERE tenant_id = ? AND action = 'asset_updated' ORDER BY id DESC LIMIT 1", [$tA['id']]);
+    check('audit records the changed fields but not the personal values', $audit !== '' && str_contains($audit, 'employee_email') && !str_contains($audit, "pat.$sfx") && !str_contains($audit, 'Pat Example'), $audit);
+    $guid = sprintf('%08x-1111-4222-8333-%012x', random_int(0, 0x7fffffff), random_int(0, 0x7fffffff));
+    [$c, ] = call('POST', 'collector/heartbeat', ['collector_version' => '2.1.0', 'serial_number' => "SN$sfx", 'machine_guid' => $guid], $H); check('heartbeat accepts serial number and machine GUID', $c === 200, (string)$c);
+    $ai = Db::one('SELECT serial_number, machine_guid FROM assets WHERE id = ?', [$aid]); check('serial and GUID reach the asset', ($ai['serial_number'] ?? '') === "SN$sfx" && ($ai['machine_guid'] ?? '') === $guid, json_encode($ai));
+    call('POST', 'collector/heartbeat', ['collector_version' => '2.1.0', 'serial_number' => 'CHANGED', 'machine_guid' => 'not-a-guid'], $H);
+    check('a later report never overwrites an existing asset value', Db::val('SELECT serial_number FROM assets WHERE id = ?', [$aid]) === "SN$sfx");
+
+    echo "Delete (CRUD)\n";
     [, $s2] = call('POST', 'console/services', ['service_name' => 'ZT Del', 'provider' => 'ZT', 'primary_domain' => "del.zt-$sfx.example.com"], $A, $jarA); $sid2 = (int)($s2['id'] ?? 0);
     call('POST', 'console/registry/domains', ['service_id' => $sid2, 'domain' => "api.del.zt-$sfx.example.com"], $A, $jarA);
     $ev2 = fn (int $id, string $d) => ['sysmon_record_id' => $id, 'event_timestamp' => $ts, 'query_domain' => $d];
@@ -268,6 +293,7 @@ try {
     [$c, ] = call('POST', 'console/collectors/delete', ['ids' => [$cid]], $A, $jarA);
     check('collector, heartbeats and department mapping deleted', $c === 200 && !Db::val('SELECT 1 FROM collectors WHERE id = ?', [$cid]) && !Db::val('SELECT 1 FROM collector_heartbeats WHERE collector_id = ?', [$cid])
         && !Db::val('SELECT 1 FROM employee_inventory WHERE tenant_id = ? AND computer_name = ?', [$tA['id'], "ZT-WS-$sfx"]));
+    check('deleting an agent removes its Discovered asset', !Db::val('SELECT 1 FROM assets WHERE id = ?', [$aid]));
     [$c, ] = call('POST', 'events/ingest', ['events' => [$ev2(900, "zt-$sfx.example.com")]], $H); check('deleted collector can no longer send data (401)', $c === 401, (string)$c);
     [$c, ] = call('POST', 'console/services/delete', ['ids' => [$sid]], $A, $jarA); check('service with events/domains deletes cleanly', $c === 200, (string)$c);
 
@@ -403,6 +429,7 @@ try {
         Db::run('DELETE h FROM discovered_domain_hosts h JOIN discovered_domains d ON d.id = h.discovered_id WHERE d.tenant_id = ?', [$t]);
         Db::run('DELETE FROM discovered_domains WHERE tenant_id = ?', [$t]);
         Db::run('DELETE hb FROM collector_heartbeats hb JOIN collectors c ON c.id = hb.collector_id WHERE c.tenant_id = ?', [$t]);
+        Db::run('DELETE FROM assets WHERE tenant_id = ?', [$t]);
         Db::run('DELETE FROM collectors WHERE tenant_id = ?', [$t]);
         Db::run('DELETE FROM audit_logs WHERE tenant_id = ?', [$t]);
         foreach (['event_outbox', 'integrations', 'api_tokens'] as $tb) Db::run("DELETE FROM $tb WHERE tenant_id = ?", [$t]);
