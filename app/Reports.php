@@ -34,6 +34,37 @@ final class Reports
                 'computer_name' => 'Computer', 'services' => 'AI services', 'dns_events' => 'DNS events', 'sanctioned_events' => 'Sanctioned events', 'unsanctioned_events' => 'Unsanctioned / under review events', 'last_observed' => 'Last observed (UTC)']],
             'discovery' => ['Domain discovery', 'Hostnames reported that are not in the registry.', [
                 'domain' => 'Domain', 'status' => 'Status', 'hit_count' => 'Hits', 'workstations' => 'Workstations', 'first_seen' => 'First seen (UTC)', 'last_seen' => 'Last seen (UTC)']],
+            'unmonitored-assets' => ['Managed assets not scanned', 'Managed devices without an authorized agent. AI use on them is not observed.', [
+                'hostname' => 'Host name', 'asset_type' => 'Type', 'serial_number' => 'Serial number', 'department' => 'Department', 'business_unit' => 'Business unit',
+                'location' => 'Location', 'source' => 'Source', 'agent' => 'Agent', 'last_seen' => 'Agent last seen (UTC)', 'added' => 'Added (UTC)']],
+            'lifecycle-documents' => ['Lifecycle documents', 'Allocation, transfer, return, turnover, pull-out and disposal documents. No personal data.', [
+                'document_number' => 'Document', 'doc_type' => 'Type', 'event_date' => 'Date', 'status' => 'Status', 'assets' => 'Assets', 'created_by' => 'Issued by', 'created_at' => 'Issued (UTC)']],
+            'assets-by-lifecycle' => ['Assets by lifecycle status', 'Number of assets in each lifecycle status.', ['lifecycle_status' => 'Lifecycle status', 'assets' => 'Assets']],
+            'software-inventory' => ['Installed software', 'Software reported by agents and scan files, with the number of devices that have it installed.', [
+                'name' => 'Software', 'version' => 'Version', 'publisher' => 'Publisher', 'devices' => 'Devices']],
+            'warranty-expiry' => ['Warranty expiry', 'Managed assets whose warranty has ended or ends within the chosen number of days.', [
+                'asset_tag' => 'Asset tag', 'hostname' => 'Host name', 'asset_type' => 'Type', 'department' => 'Department', 'vendor' => 'Vendor', 'warranty_expiry' => 'Warranty ends', 'days_left' => 'Days left']],
+            'contracts-ending' => ['Contracts ending', 'Contracts that have ended or end within the chosen number of days. No cost is shown.', [
+                'title' => 'Contract', 'contract_type' => 'Type', 'supplier' => 'Supplier', 'contract_number' => 'Number', 'end_date' => 'Ends', 'days_left' => 'Days left', 'assets' => 'Assets covered']],
+            'assets-by-supplier' => ['Assets by supplier', 'Number of assets and contracts per supplier.', ['supplier' => 'Supplier', 'assets' => 'Assets', 'contracts' => 'Contracts']],
+            'asset-value-by-department' => ['Asset value by department', 'Purchase cost and book value (straight-line, calculated today) per department. Needs the financial permission.', [
+                'department' => 'Department', 'assets' => 'Assets', 'priced' => 'Assets with a cost', 'cost' => 'Purchase cost', 'book_value' => 'Book value today']],
+            'refresh-forecast' => ['Refresh forecast', 'Managed assets that reach end of life within the chosen number of days (end-of-life date, or in-service date plus useful life).', [
+                'asset_tag' => 'Asset tag', 'hostname' => 'Host name', 'asset_type' => 'Type', 'department' => 'Department', 'end_of_life' => 'End of life', 'days_left' => 'Days left']],
+            'unsupported-software' => ['Operating systems and software past or near end of support', 'Managed devices running an operating system or software whose vendor support has ended or ends within the chosen number of days. Reference dates: bundled list and your own entries; verify them with the vendor.', [
+                'asset_tag' => 'Asset tag', 'hostname' => 'Host name', 'department' => 'Department', 'kind' => 'Kind', 'product' => 'Product', 'detail' => 'Found as', 'end_of_support' => 'End of support', 'days_left' => 'Days left']],
+            'certificate-expiry' => ['Certificate expiry', 'Machine certificates (personal and web hosting stores) that have expired or expire within the chosen number of days. Needs the security permission.', [
+                'hostname' => 'Host name', 'subject' => 'Subject', 'issuer' => 'Issuer', 'store' => 'Store', 'not_after' => 'Expires', 'days_left' => 'Days left', 'self_signed' => 'Self-signed']],
+            'privileged-services' => ['Services running as privileged accounts', 'Running services that use LocalSystem or a named account instead of a low-privilege service account. Needs the security permission.', [
+                'hostname' => 'Host name', 'service' => 'Service', 'display_name' => 'Display name', 'run_as' => 'Runs as', 'start_mode' => 'Starts']],
+            'local-administrators' => ['Local administrators', 'Enabled local accounts with administrator rights, other than the built-in Administrator account. Account names are personal data: needs the identity permission, and the company must have account scanning switched on.', [
+                'hostname' => 'Host name', 'account' => 'Account', 'account_type' => 'Type', 'password_required' => 'Password required', 'last_logon' => 'Last logon', 'last_seen' => 'Last seen (UTC)']],
+            'exposed-ports' => ['Exposed risky ports','Devices listening on all addresses on remote-access or legacy ports (FTP, Telnet, RDP, VNC, SMB). Needs the security permission.', [
+                'hostname' => 'Host name', 'port' => 'Port', 'what' => 'Usually', 'process' => 'Program', 'address' => 'Listening on']],
+            'dependencies' => ['Device dependencies', 'Observed and manual links between devices: which device depends on which, and on what port.', [
+                'from_host' => 'Depends on (from)', 'to_host' => 'Provider (to)', 'port' => 'Port', 'protocol' => 'Protocol', 'process' => 'Program', 'source' => 'Source', 'last_seen' => 'Last seen (UTC)']],
+            'scan-problems' => ['Scan problems', 'Managed devices whose last scan of a category failed, plus devices not scanned for 7 days or more.', [
+                'hostname' => 'Host name', 'problem' => 'Problem', 'category' => 'Category', 'reason' => 'Reason', 'last_run_at' => 'Last scan (UTC)', 'last_ok_at' => 'Last success (UTC)']],
             'collector-health' => ['Collector health', 'Status and sync state of each collector.', [
                 'computer_name' => 'Computer', 'status' => 'Status', 'collector_version' => 'Version', 'last_seen' => 'Last seen (UTC)', 'config_version_applied' => 'Config version',
                 'spool_depth' => 'Spool depth', 'failed_submissions' => 'Failed submissions', 'last_error' => 'Last error']],
@@ -86,6 +117,77 @@ final class Reports
             case 'discovery':
                 return Db::all("SELECT d.domain, d.status, d.hit_count, (SELECT COUNT(*) FROM discovered_domain_hosts h WHERE h.discovered_id = d.id) workstations, d.first_seen, d.last_seen
                     FROM discovered_domains d WHERE d.tenant_id = ? AND d.last_seen >= $since ORDER BY d.hit_count DESC LIMIT 1000", [$t, $days]);
+            case 'unmonitored-assets':
+                return Db::all("SELECT a.hostname, a.asset_type, a.serial_number, a.department, a.business_unit, a.location, a.source,
+                        CASE WHEN c.id IS NULL THEN 'no agent' ELSE c.status END agent, c.last_seen, a.created_at added
+                    FROM assets a LEFT JOIN collectors c ON c.id = a.collector_id
+                    WHERE a.tenant_id = ? AND a.state = 'managed' AND a.lifecycle_status NOT IN ('disposed','retired') AND (c.id IS NULL OR c.status <> 'authorized') ORDER BY a.hostname", [$t]);
+            case 'lifecycle-documents':
+                return Db::all("SELECT d.document_number, d.doc_type, d.event_date, d.status, COUNT(i.id) assets, d.created_by, d.created_at
+                    FROM lifecycle_documents d LEFT JOIN lifecycle_document_items i ON i.document_id = d.id WHERE d.tenant_id = ? GROUP BY d.id ORDER BY d.id DESC LIMIT 5000", [$t]);
+            case 'assets-by-lifecycle':
+                return Db::all("SELECT lifecycle_status, COUNT(*) assets FROM assets WHERE tenant_id = ? AND state <> 'ignored' GROUP BY lifecycle_status ORDER BY assets DESC", [$t]);
+            case 'software-inventory':
+                return Db::all("SELECT s.name, s.version, s.publisher, COUNT(*) devices FROM asset_software s JOIN assets a ON a.id = s.asset_id
+                    WHERE s.tenant_id = ? AND s.is_active = 1 AND a.state <> 'ignored' GROUP BY s.name, s.version, s.publisher ORDER BY devices DESC, s.name LIMIT 5000", [$t]);
+            case 'warranty-expiry':
+                return Db::all('SELECT id asset_id, asset_tag, hostname, asset_type, department, vendor, warranty_expiry, DATEDIFF(warranty_expiry, CURDATE()) days_left FROM assets
+                    WHERE tenant_id = ? AND state = \'managed\' AND lifecycle_status NOT IN (\'disposed\',\'retired\') AND warranty_expiry IS NOT NULL AND warranty_expiry <= CURDATE() + INTERVAL ? DAY ORDER BY warranty_expiry LIMIT 5000', [$t, $days]);
+            case 'contracts-ending':
+                return Db::all('SELECT c.title, c.contract_type, s.name supplier, c.contract_number, c.end_date, DATEDIFF(c.end_date, CURDATE()) days_left, COUNT(ca.asset_id) assets
+                    FROM contracts c LEFT JOIN suppliers s ON s.id = c.supplier_id LEFT JOIN contract_assets ca ON ca.contract_id = c.id
+                    WHERE c.tenant_id = ? AND c.end_date IS NOT NULL AND c.renewal_status <> \'cancelled\' AND c.end_date <= CURDATE() + INTERVAL ? DAY GROUP BY c.id ORDER BY c.end_date LIMIT 5000', [$t, $days]);
+            case 'assets-by-supplier':
+                return Db::all('SELECT s.name supplier, (SELECT COUNT(*) FROM assets a WHERE a.supplier_id = s.id AND a.state <> \'ignored\') assets, (SELECT COUNT(*) FROM contracts c WHERE c.supplier_id = s.id) contracts
+                    FROM suppliers s WHERE s.tenant_id = ? ORDER BY assets DESC, s.name', [$t]);
+            case 'asset-value-by-department':
+                $by = [];
+                foreach (Db::all('SELECT department, cost, salvage_value, purchase_date, in_service_date, useful_life_months, depreciation_method FROM assets WHERE tenant_id = ? AND state = \'managed\' AND lifecycle_status NOT IN (\'disposed\',\'retired\')', [$t]) as $a) {
+                    $d = $a['department'] ?: '(no department)'; $by[$d] ??= ['department' => $d, 'assets' => 0, 'priced' => 0, 'cost' => 0.0, 'book_value' => 0.0]; $by[$d]['assets']++;
+                    if ($a['cost'] === null) continue;
+                    $dep = \Saip\Modules\ProcurementModule::depreciation($a);
+                    $by[$d]['priced']++; $by[$d]['cost'] += (float)$a['cost']; $by[$d]['book_value'] += (float)($dep['book_value'] ?? $a['cost']);
+                }
+                foreach ($by as &$r) { $r['cost'] = round($r['cost'], 2); $r['book_value'] = round($r['book_value'], 2); }
+                unset($r); usort($by, static fn ($x, $y) => $y['cost'] <=> $x['cost']);
+                return array_values($by);
+            case 'unsupported-software':
+                $o = Eol::overview($t); $out = [];
+                foreach ([['os', 'Operating system'], ['software', 'Software']] as [$k, $lbl]) foreach ($o[$k] as $r) if ($r['days_left'] <= $days) $out[] = ['asset_id' => $r['asset_id'], 'asset_tag' => $r['asset_tag'], 'hostname' => $r['hostname'], 'department' => $r['department'], 'kind' => $lbl, 'product' => $r['product'], 'detail' => $r['detail'], 'end_of_support' => $r['date'], 'days_left' => $r['days_left']];
+                usort($out, static fn ($x, $y) => $x['days_left'] <=> $y['days_left']);
+                return array_slice($out, 0, 5000);
+            case 'refresh-forecast':
+                return Db::all('SELECT asset_id, asset_tag, hostname, asset_type, department, eol end_of_life, DATEDIFF(eol, CURDATE()) days_left FROM (
+                        SELECT id asset_id, asset_tag, hostname, asset_type, department, COALESCE(end_of_life_date, IF(useful_life_months IS NOT NULL AND COALESCE(in_service_date, purchase_date) IS NOT NULL, DATE_ADD(COALESCE(in_service_date, purchase_date), INTERVAL useful_life_months MONTH), NULL)) eol
+                        FROM assets WHERE tenant_id = ? AND state = \'managed\' AND lifecycle_status NOT IN (\'disposed\',\'retired\')) x
+                    WHERE eol IS NOT NULL AND eol <= CURDATE() + INTERVAL ? DAY ORDER BY eol LIMIT 5000', [$t, $days]);
+            case 'certificate-expiry':
+                return Db::all('SELECT a.id asset_id, a.hostname, c.subject, c.issuer, c.store, c.not_after, DATEDIFF(c.not_after, CURDATE()) days_left, c.self_signed FROM asset_certificates c JOIN assets a ON a.id = c.asset_id
+                    WHERE c.tenant_id = ? AND c.is_active = 1 AND a.state <> \'ignored\' AND c.store IN (\'LocalMachine\\\\My\', \'LocalMachine\\\\WebHosting\') AND c.not_after IS NOT NULL AND c.not_after <= CURDATE() + INTERVAL ? DAY ORDER BY c.not_after LIMIT 5000', [$t, $days]);
+            case 'privileged-services':
+                return Db::all('SELECT a.id asset_id, a.hostname, s.name service, s.display_name, s.run_as, s.start_mode FROM asset_services s JOIN assets a ON a.id = s.asset_id
+                    WHERE s.tenant_id = ? AND s.is_active = 1 AND s.state = \'Running\' AND a.state <> \'ignored\' AND s.run_as IS NOT NULL AND LOWER(s.run_as) NOT IN (\'nt authority\\\\localservice\', \'nt authority\\\\networkservice\', \'localservice\', \'networkservice\')
+                    ORDER BY (LOWER(s.run_as) = \'localsystem\'), a.hostname, s.name LIMIT 5000', [$t]);
+            case 'local-administrators':
+                return Db::all("SELECT a.id asset_id, a.hostname, c.name account, c.account_type, c.password_required, c.last_logon, c.last_seen FROM asset_accounts c JOIN assets a ON a.id = c.asset_id
+                    WHERE c.tenant_id = ? AND c.is_active = 1 AND c.is_admin = 1 AND COALESCE(c.is_enabled, 1) = 1 AND a.state <> 'ignored' AND SUBSTRING_INDEX(LOWER(c.name), CHAR(92), -1) <> 'administrator'
+                    ORDER BY a.hostname, c.name LIMIT 5000", [$t]);
+            case 'exposed-ports':
+                $risky = ['21' => 'FTP', '23' => 'Telnet', '445' => 'SMB file sharing', '3389' => 'Remote Desktop', '5900' => 'VNC'];
+                $out = [];
+                foreach (Db::all('SELECT a.id asset_id, a.hostname, i.name, i.detail FROM asset_inventory_items i JOIN assets a ON a.id = i.asset_id WHERE a.tenant_id = ? AND i.kind = \'port\' AND a.state <> \'ignored\' ORDER BY a.hostname', [$t]) as $r) {
+                    $port = (string)preg_replace('~^[A-Za-z]+/~', '', (string)$r['name']); $d = json_decode((string)$r['detail'], true) ?: [];
+                    if (isset($risky[$port]) && in_array($d[0] ?? '', ['0.0.0.0', '::', '*'], true)) $out[] = ['asset_id' => $r['asset_id'], 'hostname' => $r['hostname'], 'port' => (int)$port, 'what' => $risky[$port], 'process' => $d[1] ?? '', 'address' => $d[0]];
+                }
+                return $out;
+            case 'dependencies':
+                return Db::all('SELECT f.hostname from_host, o.hostname to_host, e.port, e.protocol, e.process_name process, e.source, e.last_seen FROM dependency_edges e
+                    JOIN assets f ON f.id = e.from_asset_id JOIN assets o ON o.id = e.to_asset_id WHERE e.tenant_id = ? ORDER BY f.hostname, o.hostname LIMIT 5000', [$t]);
+            case 'scan-problems':
+                $failed = Db::all("SELECT a.id asset_id, a.hostname, 'Failed' problem, s.category, s.reason, s.last_run_at, s.last_ok_at FROM asset_scan_status s JOIN assets a ON a.id = s.asset_id WHERE a.tenant_id = ? AND a.state = 'managed' AND s.status = 'failed' ORDER BY a.hostname, s.category", [$t]);
+                $stale = Db::all("SELECT a.id asset_id, a.hostname, 'Not scanned for 7 days or more' problem, NULL category, NULL reason, MAX(s.last_run_at) last_run_at, MAX(s.last_ok_at) last_ok_at FROM asset_scan_status s JOIN assets a ON a.id = s.asset_id
+                    WHERE a.tenant_id = ? AND a.state = 'managed' GROUP BY a.id HAVING MAX(s.last_run_at) < UTC_TIMESTAMP() - INTERVAL 7 DAY ORDER BY a.hostname", [$t]);
+                return array_merge($failed, $stale);
             case 'collector-health':
                 return Db::all('SELECT computer_name, status, collector_version, last_seen, config_version_applied, spool_depth, failed_submissions, last_error
                     FROM collectors WHERE tenant_id = ? ORDER BY computer_name', [$t]);

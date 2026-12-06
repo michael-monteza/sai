@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Saip;
 
-/** SAIP risk engine: weighted 0-100 score from data sensitivity, training exposure, vendor, identity and usage. */
+/** Argus risk engine: weighted 0-100 score from data sensitivity, training exposure, vendor, identity and usage. */
 final class Risk
 {
     public const SENSITIVITY = ['Public' => 10, 'Internal' => 40, 'Confidential' => 75, 'Restricted / PII' => 95];

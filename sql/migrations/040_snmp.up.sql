@@ -1,0 +1,45 @@
+-- SNMP discovery. A target is an approved private address range polled with a read-only SNMP v2c community (stored encrypted, never shown again).
+-- Like network scopes it records who authorised the polling. Devices that answer become or update assets; snmp_devices keeps what the device reported.
+CREATE TABLE IF NOT EXISTS snmp_targets (
+  id                 INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id          INT UNSIGNED NOT NULL,
+  name               VARCHAR(100) NOT NULL,
+  cidr               VARCHAR(18)  NOT NULL,
+  port               SMALLINT UNSIGNED NOT NULL DEFAULT 161,
+  community_enc      VARCHAR(400) NOT NULL,
+  enabled            TINYINT(1) NOT NULL DEFAULT 1,
+  authorization_note VARCHAR(500) NOT NULL,
+  authorized_by      VARCHAR(100) NOT NULL,
+  authorized_at      DATETIME NOT NULL,
+  last_run_at        DATETIME NULL,
+  last_found         INT UNSIGNED NULL,
+  created_by         VARCHAR(100) NOT NULL,
+  created_at         DATETIME NOT NULL DEFAULT UTC_TIMESTAMP(),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_snmp_target (tenant_id, cidr),
+  CONSTRAINT fk_snmpt_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS snmp_devices (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id     INT UNSIGNED NOT NULL,
+  target_id     INT UNSIGNED NULL,
+  ip            VARCHAR(15) NOT NULL,
+  asset_id      INT UNSIGNED NULL,
+  sys_name      VARCHAR(100) NULL,
+  sys_descr     VARCHAR(400) NULL,
+  sys_object_id VARCHAR(120) NULL,
+  vendor        VARCHAR(60) NULL,
+  sys_location  VARCHAR(100) NULL,
+  uptime_days   INT UNSIGNED NULL,
+  serial        VARCHAR(80) NULL,
+  model         VARCHAR(100) NULL,
+  if_count      SMALLINT UNSIGNED NULL,
+  first_seen    DATETIME NOT NULL,
+  last_seen     DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_snmp_dev (tenant_id, ip),
+  KEY ix_snmp_asset (asset_id),
+  CONSTRAINT fk_snmpd_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_snmpd_target FOREIGN KEY (target_id) REFERENCES snmp_targets(id) ON DELETE SET NULL,
+  CONSTRAINT fk_snmpd_asset  FOREIGN KEY (asset_id)  REFERENCES assets(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

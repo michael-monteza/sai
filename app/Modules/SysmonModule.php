@@ -9,7 +9,7 @@ use Saip\Http\Controller;
 use Saip\Middleware\RequirePermission as Need;
 use Slim\Routing\RouteCollectorProxy as Group;
 
-/** Sysmon capability reference: events tracked, how they map to SAIP JSON, and sample payloads. */
+/** Sysmon capability reference: events tracked, how they map to Argus JSON, and sample payloads. */
 final class SysmonModule extends Controller
 {
     public static function register(Group $g): void

@@ -1,4 +1,4 @@
--- SAIP - Shadow AI Platform (multi-tenant). One tenant = one company/customer.
+-- Argus (multi-tenant). One tenant = one company/customer.
 -- Install (destroys nothing if tables exist; for a clean dev reset: DROP DATABASE saip first):
 --   C:\xampp\mysql\bin\mysql.exe -u root < sql\schema.sql
 --   C:\xampp\mysql\bin\mysql.exe -u root saip < sql\catalog_seed.sql

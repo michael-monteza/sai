@@ -1,4 +1,4 @@
-<!-- SAIP Sysmon configuration with network connections (Event ID 3) enabled.
+<!-- Argus Sysmon configuration with network connections (Event ID 3) enabled.
      Event ID 22 (DNS) is kept. Event ID 3 is limited to outbound HTTPS (port 443) and skips private/loopback addresses, so volume stays modest.
      The collector keeps only connections to registered hosts or dedicated service addresses. Apply: Sysmon64.exe -c sysmon-config-network.xml -->
 <Sysmon schemaversion="4.90">

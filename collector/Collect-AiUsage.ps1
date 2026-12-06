@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Reads Sysmon DNS (EID 22) and, if enabled centrally, network-connection (EID 3) events and reports registry matches to the SAIP API.
+  Reads Sysmon DNS (EID 22) and, if enabled centrally, network-connection (EID 3) events and reports registry matches to the Argus API.
 .DESCRIPTION
   Run via Task Scheduler as SYSTEM. There is NO domain list in this script or its config: the AI registry and monitoring
   options are pulled from the server (GET collector/config), cached locally, and re-synced when the server's config version changes.
@@ -20,7 +20,8 @@ param(
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '2.0.0'
+$CollectorVersion = '2.3.0'
+. (Join-Path $PSScriptRoot 'SaipScan.ps1')   # shared scan module (hardware, software, security, services, certificates, ports)
 Add-Type -AssemblyName System.Security
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -47,7 +48,7 @@ function Get-State {
     $s = $null
     if (Test-Path $stateFile) { $s = Get-Content $stateFile -Raw | ConvertFrom-Json }
     if (-not $s) { $s = [pscustomobject]@{ collectorUuid = [guid]::NewGuid().ToString(); lastRecordId = 0; lastTimestampUtc = $null } }
-    foreach ($k in 'configVersion', 'failedSubmissions', 'lastError') { if (-not ($s.PSObject.Properties.Name -contains $k)) { $s | Add-Member -NotePropertyName $k -NotePropertyValue $null } }
+    foreach ($k in 'configVersion', 'failedSubmissions', 'lastError', 'lastInventoryUtc', 'lastConnectionsUtc') { if (-not ($s.PSObject.Properties.Name -contains $k)) { $s | Add-Member -NotePropertyName $k -NotePropertyValue $null } }
     if (-not $s.failedSubmissions) { $s.failedSubmissions = 0 }
     return $s
 }
@@ -100,12 +101,71 @@ function Get-Mac {
     } catch { }
     return $null
 }
+# Serial number (BIOS) and machine GUID let the server recognise the same device across re-installs and spreadsheet imports. Neither is a user identity.
+# Set "collectDeviceIdentity": false in collector.config.json to stop sending them.
+function Get-DeviceIdentity {
+    $id = @{}
+    if ($cfg.collectDeviceIdentity -eq $false) { return $id }
+    try {
+        $sn = [string](Get-CimInstance -ClassName Win32_BIOS -ErrorAction Stop).SerialNumber
+        $sn = $sn.Trim()
+        if ($sn.Length -ge 1 -and $sn.Length -le 64 -and $sn -match '^[A-Za-z0-9][A-Za-z0-9._/ -]*$' -and
+            $sn -notmatch '^(0+|default string|to be filled by o\.e\.m\.?|system serial number|none|n/a|123456789|unknown)$') { $id.serial_number = $sn }
+    } catch { }
+    try {
+        $g = [string](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name MachineGuid -ErrorAction Stop).MachineGuid
+        if ($g -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') { $id.machine_guid = $g.ToLower() }
+    } catch { }
+    return $id
+}
 function Get-WorkstationIp {
     try {
         $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -ne '127.0.0.1' } | Select-Object -First 1
         if ($ip) { return $ip.IPAddress }
     } catch { }
     return $null
+}
+
+# Device scan, sent at most every "scanIntervalHours" (default 24). The scan itself lives in SaipScan.ps1, shared with Scan-Inventory.ps1.
+# collector.config.json:
+#   "collectInventory": false          turns the scan off
+#   "scanPreset": "Quick,Security"     what to scan: Quick, Security, Full, or a list of categories (identity, hardware, software, security, network, services, certificates, ports)
+#   "collectLocalAdmins": true         adds the names of local administrators to the security category (off by default)
+#   "collectListeningPorts": false     leaves out listening ports
+# Never contains Windows user names (no "last logged on user"), private keys or passwords.
+function Get-InventorySnapshot {
+    $preset = if ($cfg.scanPreset) { [string]$cfg.scanPreset } else { 'Quick,Security' }
+    $cats = @(Resolve-SaipScanCategories $preset)
+    if ($cfg.collectRoles -eq $true -and $cats -notcontains 'roles') { $cats += 'roles' }   # opt-in, off by default
+    if ($cfg.collectAccounts -eq $true -and $cats -notcontains 'accounts') { $cats += 'accounts' }   # opt-in, off by default
+    if ($cfg.collectListeningPorts -eq $false) { $cats = @($cats | Where-Object { $_ -ne 'ports' }) }
+    $opts = @{ IncludeLocalAdmins = ($cfg.collectLocalAdmins -eq $true); CollectDeviceIdentity = ($cfg.collectDeviceIdentity -ne $false); CollectMacAddress = ($cfg.collectMacAddress -ne $false) }
+    $res = Invoke-SaipScan -Categories $cats -Preset $preset -Agent 'collector' -Options $opts -Line { param($t) Write-Log 'INFO' "scan: $t" }
+    Write-Log 'INFO' ("scan finished: {0}, {1} ms" -f $res.Status, $res.Report.duration_ms)
+    return $res.Snapshot
+}
+# Active connections for dependency mapping, sampled every "connectionIntervalMinutes" (default 15; 0 or "collectConnections": false turns it off).
+# Only remote address, port and the program name are sent, summarised per program. The server keeps them for 30 days.
+function Send-ConnectionsIfDue($state, $auth) {
+    if ($cfg.collectInventory -eq $false -or $cfg.collectConnections -eq $false) { return }
+    $every = if ($null -ne $cfg.connectionIntervalMinutes) { [double]$cfg.connectionIntervalMinutes } else { 15 }
+    if ($every -le 0) { return }
+    if ($state.lastConnectionsUtc -and ([datetime]::UtcNow - ([datetime]$state.lastConnectionsUtc).ToUniversalTime()).TotalMinutes -lt $every) { return }
+    try {
+        $res = Invoke-SaipScan -Categories @('identity', 'connections') -Preset 'Connections' -Agent 'collector' -Options @{ CollectDeviceIdentity = ($cfg.collectDeviceIdentity -ne $false) }
+        $r = Invoke-Saip 'POST' 'collector/inventory' $res.Snapshot $auth
+        $state.lastConnectionsUtc = [datetime]::UtcNow.ToString('o')
+        Write-Log 'INFO' ("Connections sent: {0} summarised ({1})." -f ($res.Report.categories | Where-Object { $_.name -eq 'connections' }).items, $res.Status)
+    } catch { Write-Log 'WARN' "Connections not sent: $($_.Exception.Message)" }
+}
+function Send-InventoryIfDue($state, $auth) {
+    if ($cfg.collectInventory -eq $false) { return }
+    if ($state.lastInventoryUtc -and ([datetime]::UtcNow - ([datetime]$state.lastInventoryUtc).ToUniversalTime()).TotalHours -lt $(if ($cfg.scanIntervalHours) { [double]$cfg.scanIntervalHours } else { 24 })) { return }
+    try {
+        $r = Invoke-Saip 'POST' 'collector/inventory' (Get-InventorySnapshot) $auth
+        $state.lastInventoryUtc = [datetime]::UtcNow.ToString('o')
+        Write-Log 'INFO' "Inventory sent: software=$($r.software) patches=$($r.patches) items=$($r.items)."
+    } catch { Write-Log 'WARN' "Inventory not sent: $($_.Exception.Message)" }      # never fails the run
 }
 
 # --- registry matching: exact rules match the host itself; subdomain rules match the host or any parent ---
@@ -150,6 +210,7 @@ try {
     if (-not $apiKey) {
         $reg = @{ computer_name = $env:COMPUTERNAME; collector_uuid = $state.collectorUuid; collector_version = $CollectorVersion }
         $mac = Get-Mac; if ($mac) { $reg.mac_address = $mac }
+        foreach ($kv in (Get-DeviceIdentity).GetEnumerator()) { $reg[$kv.Key] = $kv.Value }
         $r = Invoke-Saip 'POST' 'collector/register' $reg @{ 'X-Enrollment-Key' = $cfg.enrollmentKey }
         Save-ApiKey $r.api_key; Save-State $state
         $apiKey = $r.api_key
@@ -275,7 +336,11 @@ try {
              spool_depth = (Get-SpoolFiles).Count; failed_submissions = [int]$state.failedSubmissions }
     if ($state.lastError) { $hb.last_error = [string]$state.lastError; $hb.status = 'degraded' }
     if ($wsIp) { $hb.workstation_ip = $wsIp }
-    Invoke-Saip 'POST' 'collector/heartbeat' $hb $auth | Out-Null
+    foreach ($kv in (Get-DeviceIdentity).GetEnumerator()) { $hb[$kv.Key] = $kv.Value }
+    $hbr = Invoke-Saip 'POST' 'collector/heartbeat' $hb $auth
+    if ($hbr -and $hbr.scan_requested) { $state.lastInventoryUtc = $null; Write-Log 'INFO' 'Scan requested from the console: scanning now.' }   // "Scan now"; the server clears the request when the scan arrives
+    Send-InventoryIfDue $state $auth
+    Send-ConnectionsIfDue $state $auth
     if ((Get-SpoolFiles).Count -eq 0) { $state.lastError = $null }      # healthy again
     Save-State $state
 }

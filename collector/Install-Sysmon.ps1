@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Installs, repairs or updates Sysmon with the SAIP configuration and PROVES it works (writes a test DNS lookup and waits for the Sysmon event).
+  Installs, repairs or updates Sysmon with the Argus configuration and PROVES it works (writes a test DNS lookup and waits for the Sysmon event).
   Run as Administrator. Safe to run again.
 .PARAMETER SysmonExe       Path to Sysmon64.exe. If missing it is downloaded from Microsoft Sysinternals.
 .PARAMETER EnableNetwork   Also log outbound HTTPS network connections (Event ID 3, sysmon-config-network.xml).
@@ -32,11 +32,11 @@ function Invoke-Sysmon([string[]]$SysmonArgs) {
 
 $svc = Get-Service -Name Sysmon64 -ErrorAction SilentlyContinue
 if ($svc) {
-    Write-Host 'Sysmon is installed: loading the SAIP configuration.'
+    Write-Host 'Sysmon is installed: loading the Argus configuration.'
     $rc = Invoke-Sysmon @('-c', $SysmonConfig)
     if ($rc -ne 0) { throw "Sysmon could not load the configuration (exit $rc)." }
 } else {
-    Write-Host 'Installing Sysmon with the SAIP configuration.'
+    Write-Host 'Installing Sysmon with the Argus configuration.'
     $rc = Invoke-Sysmon @('-i', $SysmonConfig)
     if ($rc -eq 32 -or $rc -eq 1) {
         # A previous Sysmon was removed but Windows still holds its file. Clean up and try once more.

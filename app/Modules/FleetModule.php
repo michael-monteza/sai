@@ -173,8 +173,9 @@ final class FleetModule extends Controller
         return $this->json($res, [
             'collectors' => Db::all("SELECT c.id, c.computer_name, c.mac_address, c.collector_uuid, c.status, c.registered_at, c.last_seen, c.collector_version,
                          c.config_version_applied, c.last_config_sync, c.failed_submissions, c.spool_depth, c.last_error, c.workstation_ip,
-                         (c.last_seen IS NOT NULL AND c.last_seen >= UTC_TIMESTAMP() - INTERVAL 15 MINUTE) online
-                         FROM collectors c WHERE c.tenant_id = ? ORDER BY c.computer_name", [$t]),
+                         (c.last_seen IS NOT NULL AND c.last_seen >= UTC_TIMESTAMP() - INTERVAL 15 MINUTE) online,
+                         a.id asset_id, a.state asset_state
+                         FROM collectors c LEFT JOIN assets a ON a.collector_id = c.id WHERE c.tenant_id = ? ORDER BY c.computer_name", [$t]),
             'config_version' => DomainRegistry::version($t), 'monitoring' => DomainRegistry::monitoring($t)]);
     }
 
@@ -219,7 +220,9 @@ final class FleetModule extends Controller
             Db::run("DELETE FROM ai_usage_events WHERE collector_id IN ($ph)", $ids);
             Db::run("DELETE FROM network_connection_events WHERE collector_id IN ($ph)", $ids);
             if (!$dataOnly) {
-                Db::run("DELETE FROM collectors WHERE tenant_id = ? AND id IN ($ph)", array_merge([$t], $ids));   // heartbeats cascade
+                // A Discovered agent asset disappears with its agent; a Managed one stays in the register and simply has no agent any more.
+                Db::run("DELETE FROM assets WHERE tenant_id = ? AND source = 'agent' AND state <> 'managed' AND collector_id IN ($ph)", array_merge([$t], $ids));
+                Db::run("DELETE FROM collectors WHERE tenant_id = ? AND id IN ($ph)", array_merge([$t], $ids));   // heartbeats cascade; assets.collector_id is set to NULL
                 // Keep department mapping / discovery hits only while another collector still uses the same computer name.
                 $gone = [];
                 foreach ($names as $n) if (!Db::val('SELECT 1 FROM collectors WHERE tenant_id = ? AND computer_name = ?', [$t, $n])) $gone[] = $n;
@@ -271,7 +274,7 @@ final class FleetModule extends Controller
     {
         $t = $this->tid($req);
         $key = Tenants::newEnrollmentKey();
-        Db::run('UPDATE tenants SET enrollment_key_hash = ? WHERE id = ?', [hash('sha256', $key), $t]);
+        Db::run('UPDATE tenants SET enrollment_key_hash = ?, enrollment_key_enc = ? WHERE id = ?', [hash('sha256', $key), \Saip\Security\Secrets::encrypt($key), $t]);
         Audit::log($this->actor($req), 'enrollment_key_regenerated', null, null, $t);
         return $this->json($res, ['enrollment_key' => $key, 'note' => 'Shown once. Previously issued enrollment keys stop working; registered collectors are unaffected.']);
     }

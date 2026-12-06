@@ -63,7 +63,7 @@ final class IntegrationDispatcher
     public static function test(array $i): array
     {
         $slug = (string)Db::val('SELECT slug FROM tenants WHERE id = ?', [(int)$i['tenant_id']]);
-        return self::send($i, [['id' => 'test-' . bin2hex(random_bytes(4)), 'type' => 'test.ping', 'time' => gmdate('Y-m-d\TH:i:s\Z'), 'data' => ['message' => 'SAIP test event', 'integration' => $i['name']]]], $slug);
+        return self::send($i, [['id' => 'test-' . bin2hex(random_bytes(4)), 'type' => 'test.ping', 'time' => gmdate('Y-m-d\TH:i:s\Z'), 'data' => ['message' => 'Argus test event', 'integration' => $i['name']]]], $slug);
     }
 
     /** @param list<array<string,mixed>> $events @return array{ok:bool,http:?int,error:?string,ms:int} */
@@ -122,7 +122,7 @@ final class IntegrationDispatcher
             'discovery.new_domain' => ['New AI-like domain discovered', 5],
             'usage.event' => ['AI service usage', 3],
             'audit.event' => [(string)($d['action'] ?? 'Audit event'), preg_match('/denied|failed|blocked|delete|csrf/', (string)($d['action'] ?? '')) ? 6 : 3],
-            default => ['SAIP event', 1],
+            default => ['Argus event', 1],
         };
         $kv = ['rt' => (string)(strtotime($e['time']) * 1000), 'cs1Label' => 'tenant', 'cs1' => $tenant, 'externalId' => (string)$e['id']];
         foreach (['actor' => 'suser', 'ip' => 'src', 'computer' => 'shost', 'host' => 'dhost', 'domain' => 'dhost', 'process' => 'sproc', 'record' => 'fname', 'workstation_ip' => 'src'] as $k => $cefKey) {

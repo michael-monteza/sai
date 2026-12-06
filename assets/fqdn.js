@@ -6,7 +6,7 @@ const FQDN_HEADERS = { service: ['service name', 'service', 'product'], fqdn: ['
   registrar: ['dns registrar / registry', 'dns registrar', 'registrar', 'registry'], purpose: ['functional purpose & role', 'functional purpose', 'purpose', 'role', 'description'], category: ['primary category', 'category'] };
 
 /** The registry is one page with two views: Services (what the AI products are) and FQDNs (every hostname that identifies them). */
-const regTabs = (cur, nSvc, nFq) => `<ul class="nav nav-pills reg-tabs mb-3" role="tablist">
+const regTabs = (cur, nSvc, nFq) => `<ul class="nav nav-tabs reg-tabs mb-3" role="tablist">
   <li class="nav-item"><button class="nav-link ${cur === 'services' ? 'active' : ''}" data-rv="services" role="tab" aria-selected="${cur === 'services'}"><i class="fa-solid fa-cubes me-1"></i> Services <span class="badge text-bg-light ms-1">${nSvc ?? ''}</span></button></li>
   <li class="nav-item"><button class="nav-link ${cur === 'fqdn' ? 'active' : ''}" data-rv="fqdn" role="tab" aria-selected="${cur === 'fqdn'}"><i class="fa-solid fa-sitemap me-1"></i> FQDNs &amp; registrars <span class="badge text-bg-light ms-1">${nFq ?? ''}</span></button></li></ul>`;
 const bindRegTabs = () => document.querySelectorAll('[data-rv]').forEach(b => b.onclick = () => { S.regView = b.dataset.rv; registry(); });
@@ -49,7 +49,7 @@ async function fqdn() {
   <div class="card"><div id="fqGrid"></div></div>`;
   bindRegTabs();
   const again = () => { S.services = null; fqdn(); };
-  const form = d => formModal({ title: d ? `Edit ${d.domain}` : 'Add FQDN', icon: 'fa-globe', size: 'modal-lg', values: d ? { ...d, shared: !!+d.shared, active: !!+d.active } : { domain_type: 'secondary', matching_rule: 'exact', service_id: svcOptions[0]?.[0] },
+  const form = d => formHere({ title: d ? `Edit ${d.domain}` : 'Add FQDN', icon: 'fa-globe', size: 'modal-lg', values: d ? { ...d, shared: !!+d.shared, active: !!+d.active } : { domain_type: 'secondary', matching_rule: 'exact', service_id: svcOptions[0]?.[0] },
     note: 'Exact matches only this hostname. Domain + subdomains also matches every host beneath it. Mark a domain Shared when it also carries non-AI traffic (for example a productivity suite).',
     fields: [(d ? { name: 'service_id', label: 'Service', type: 'select', options: svcOptions, col: 6, readonly: true } : { name: 'service_id', label: 'Service', type: 'select', options: svcOptions, col: 6, required: true }),
       { name: 'domain', label: 'FQDN', required: true, mono: true, col: 6, placeholder: 'api.example.com or *.example.com', maxlength: 253 },
@@ -58,7 +58,7 @@ async function fqdn() {
       { name: 'domain_type', label: 'Type', type: 'select', options: FQDN_TYPES, col: 4 }, { name: 'matching_rule', label: 'Matching', type: 'select', options: [['exact', 'Exact only'], ['subdomain', 'Domain + subdomains']], col: 4 },
       { name: 'shared', label: 'Shared domain', type: 'checkbox', col: 2 }, ...(d ? [{ name: 'active', label: 'Active', type: 'checkbox', col: 2 }] : []), { name: 'notes', label: 'Notes', maxlength: 500 }],
     save: v => { const b = { ...v }; if (d) { delete b.service_id; } else b.service_id = +b.service_id; return api('POST', d ? 'registry/domains/' + d.id : 'registry/domains', b); },
-    done: () => { toast(d ? 'FQDN updated' : 'FQDN added', 'success'); again(); } });
+    done: () => { toast(d ? 'FQDN updated' : 'FQDN added', 'success'); S.services = null; } });
   const setActive = (rs, on) => act(async () => { for (const d of rs) await api('POST', 'registry/domains/' + d.id, { active: on }); toast(on ? 'Activated' : 'Deactivated', 'success'); again(); });
   const remove = rs => deleteFlow({ path: 'registry/domains/delete', ids: rs.map(d => +d.id), title: rs.length > 1 ? `Delete ${rs.length} FQDNs` : 'Delete FQDN', done: 'Deleted',
     describe: () => '<p class="small mb-0">Collectors stop watching these hostnames on their next sync. Events already recorded are kept. A service must keep at least one FQDN; delete the service instead to remove it entirely.</p>' });
@@ -84,7 +84,7 @@ async function fqdn() {
 }
 
 function importModal(done) {
-  const m = modal('<i class="fa-solid fa-file-import me-2 text-info"></i>Import services &amp; FQDNs', `
+  const m = openPanel('<i class="fa-solid fa-file-import me-2 text-info"></i>Import services &amp; FQDNs', `
     <p class="small text-secondary mb-2">Paste CSV or choose a file (in Excel: <b>Save As &rarr; CSV</b>). Columns: <b>Service Name, FQDN / Endpoint, Root Domain / Site, DNS Registrar / Registry, Functional Purpose &amp; Role, Primary Category</b>. Rows with the same Service Name become one service with several FQDNs. New services start as Unsanctioned; existing services and FQDNs are never overwritten, only enriched.</p>
     <div class="d-flex gap-2 mb-2"><input type="file" id="imFile" accept=".csv,.tsv,.txt,text/csv" class="form-control form-control-sm"><button class="btn btn-sm btn-outline-secondary text-nowrap" id="imTpl"><i class="fa-solid fa-download"></i> Template</button></div>
     <textarea id="imText" class="form-control form-control-sm mono" rows="9" placeholder="Service Name,FQDN / Endpoint,Root Domain / Site,DNS Registrar / Registry,Functional Purpose &amp; Role,Primary Category"></textarea>
@@ -99,7 +99,7 @@ function importModal(done) {
     const li = a => a.slice(0, 8).map(x => `<li>row ${x.row}${x.domain ? ' ' + E(x.domain) : ''}: ${E(x.reason)}</li>`).join('');
     $('#imOut', m.el).innerHTML = `<div class="alert alert-${r.errors.length ? 'warning' : 'success'} py-2 mb-2"><b>${dry ? 'Validation (nothing saved)' : 'Imported'}:</b> ${r.services_created} new service(s), ${r.services_matched} existing matched, ${r.domains_added} FQDN(s) added, ${r.domains_updated} enriched, ${r.skipped.length} skipped, ${r.errors.length} error(s).</div>
       ${r.errors.length ? `<div class="text-danger">Errors</div><ul>${li(r.errors)}</ul>` : ''}${r.skipped.length ? `<div class="text-secondary">Skipped (already present or owned by another service)</div><ul>${li(r.skipped)}</ul>` : ''}`;
-    if (!dry) { toast('Import complete; collectors resync automatically', 'success'); $('#imGo', m.el).disabled = true; m.el.addEventListener('hidden.bs.modal', done); }
+    if (!dry) { toast('Import complete; collectors resync automatically', 'success'); $('#imGo', m.el).disabled = true; S.services = null; }
   });
   $('#imCheck', m.el).onclick = () => run(true);
   $('#imGo', m.el).onclick = () => run(false);

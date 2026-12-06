@@ -36,13 +36,16 @@ final class Iso
         $evt = Db::val('SELECT MAX(event_timestamp) FROM ai_usage_events WHERE tenant_id = ?', [$tenantId]);
         $now = gmdate('Y-m-d H:i:s');
         $n = (int)$svc['n'];
+        $cov = Assets::coverage($tenantId);
         return [
-            ['standard_ref' => 'ISO 42001 cl. 8.2',   'artifact' => 'AI inventory & system owner register',  'source' => 'SAIP inventory + collectors', 'verified_at' => $svc['last'] ?? $now, 'status' => $n > 0 ? 'VERIFIED' : 'PENDING'],
-            ['standard_ref' => 'ISO 42001 cl. 6.1.2', 'artifact' => 'AI risk scoring records',               'source' => 'SAIP risk engine',            'verified_at' => $svc['last'] ?? $now, 'status' => ($n > 0 && (int)$svc['scored'] === $n) ? 'VERIFIED' : 'PENDING'],
-            ['standard_ref' => 'ISO 42001 Annex A.6', 'artifact' => 'AI service & DNS registry change history', 'source' => 'SAIP registry audit trail', 'verified_at' => $now,               'status' => $blocked > 0 ? 'VERIFIED' : 'PENDING'],
-            ['standard_ref' => 'ISO 42001 Annex A.7', 'artifact' => 'Data classification per AI service',    'source' => 'SAIP inventory',              'verified_at' => $svc['last'] ?? $now, 'status' => $n > 0 ? 'VERIFIED' : 'PENDING'],
-            ['standard_ref' => 'ISO 42001 Annex A.5', 'artifact' => 'Risk treatment audit trail',            'source' => 'SAIP audit log',              'verified_at' => $audit ?? $now,      'status' => $audit ? 'VERIFIED' : 'PENDING'],
+            ['standard_ref' => 'ISO 42001 cl. 8.2',   'artifact' => 'AI inventory & system owner register',  'source' => 'Argus inventory + collectors', 'verified_at' => $svc['last'] ?? $now, 'status' => $n > 0 ? 'VERIFIED' : 'PENDING'],
+            ['standard_ref' => 'ISO 42001 cl. 6.1.2', 'artifact' => 'AI risk scoring records',               'source' => 'Argus risk engine',            'verified_at' => $svc['last'] ?? $now, 'status' => ($n > 0 && (int)$svc['scored'] === $n) ? 'VERIFIED' : 'PENDING'],
+            ['standard_ref' => 'ISO 42001 Annex A.6', 'artifact' => 'AI service & DNS registry change history', 'source' => 'Argus registry audit trail', 'verified_at' => $now,               'status' => $blocked > 0 ? 'VERIFIED' : 'PENDING'],
+            ['standard_ref' => 'ISO 42001 Annex A.7', 'artifact' => 'Data classification per AI service',    'source' => 'Argus inventory',              'verified_at' => $svc['last'] ?? $now, 'status' => $n > 0 ? 'VERIFIED' : 'PENDING'],
+            ['standard_ref' => 'ISO 42001 Annex A.5', 'artifact' => 'Risk treatment audit trail',            'source' => 'Argus audit log',              'verified_at' => $audit ?? $now,      'status' => $audit ? 'VERIFIED' : 'PENDING'],
             ['standard_ref' => 'ISO 42001 Annex A.9', 'artifact' => 'Endpoint telemetry received',           'source' => 'Sysmon collectors',           'verified_at' => $evt ?? $now,        'status' => $evt ? 'VERIFIED' : 'PENDING'],
+            ['standard_ref' => 'ISO 42001 cl. 8.2',   'artifact' => 'Asset register coverage: ' . ($cov['managed'] ? "{$cov['scanned']} of {$cov['managed']} managed devices scanned ({$cov['pct']}%)" : 'no managed devices yet'),
+                'source' => 'Argus asset register + collectors', 'verified_at' => $now, 'status' => $cov['managed'] > 0 && $cov['scanned'] > 0 ? 'VERIFIED' : 'PENDING'],
         ];
     }
 }

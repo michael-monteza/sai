@@ -1,28 +1,67 @@
 <?php
 /** @var array $user @var string $csrf @var string $base @var callable $can */
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
+// Feature flag: set 'features' => ['assets' => false] in config/config.php to bring back the old Workstations page.
+$assetsOn = (bool)\Saip\Config::get('features.assets', true);
 // group => [[tab, icon, label, permission, badge id, badge colour]]
+// Menu groups follow the licensable modules (config/modules.php) and the permissions of the roles (config/rbac.php): every item is hidden unless the company
+// is licensed for the module that owns its permission area and the signed-in role holds that permission, and a group with no visible item disappears.
+//   Overview (core)  .  Shadow AI (shadow_ai)  .  Assets, Infrastructure & Network, Lifecycle & Procurement, Monitoring (assets, collectors)  .  Services (services)
+//   Security (security; the report-backed pages keep assets.security.read / assets.identity.read)  .  Reports (reports)  .  Governance & Audit (governance, iso, core audit)
+//   Integrations (integrations)  .  Administration (core)
 $nav = [
     'Overview' => [
-        ['overview', 'gauge', 'Executive Dashboard', 'dashboard.read'],
+        ['overview', 'gauge', 'Dashboard', 'dashboard.read'],
+    ],
+    'Shadow AI' => [
         ['inventory', 'server', 'AI Fleet Inventory', 'inventory.read', 'bShadow', 'danger'],
-        ['workstations', 'monitor', 'Workstations', 'workstations.read'],
-        ['adoption', 'sprout', 'AI Adoption', 'adoption.read'],
-        ['reports', 'line-chart', 'Reports & Analytics', 'reports.read'],
-    ],
-    'AI Services & DNS' => [
-        ['registry', 'database', 'AI Services & DNS Registry', 'registry.read'],
         ['discovery', 'radar', 'Domain Discovery', 'discovery.read', 'bDisc', 'warning'],
+        ['registry', 'database', 'AI Services & DNS Registry', 'registry.read'],
         ['risk', 'shield-alert', 'Risk Matrix & Engine', 'inventory.read'],
+        ['adoption', 'sprout', 'AI Adoption', 'adoption.read'],
     ],
-    'Governance & Assurance' => [
+    'Assets' => [
+        $assetsOn ? ['assets', 'monitor', 'Assets & Workstations', 'assets.read', 'bAssetNew', 'warning'] : ['workstations', 'monitor', 'Workstations', 'workstations.read'],
+        ...($assetsOn ? [['review', 'git-merge', 'Asset Review Queue', 'assets.read', 'bConf', 'warning'], ['assettypes', 'database', 'Asset Types', 'assets.read'], ['import', 'upload', 'Import Assets', 'assets.import'], ['lifecycle', 'file-text', 'Lifecycle Documents', 'assets.read']] : []),
+    ],
+    ...($assetsOn ? [
+    'Infrastructure & Network' => [
+        ['locations', 'briefcase', 'Sites & Racks', 'assets.read'], ['map', 'building', 'Asset Map', 'assets.read'], ['netmap', 'network', 'Network Map', 'assets.read'], ['ipam', 'briefcase', 'IP Addresses', 'assets.read'],
+        ['netdisc', 'radar', 'Network Discovery', 'assets.network.scan'], ['snmp', 'radar', 'SNMP Devices', 'assets.network.scan'], ['vcenter', 'server', 'VMware', 'assets.network.scan'],
+    ],
+    'Lifecycle & Procurement' => [
+        ['eol', 'activity', 'Warranty & End-of-life', 'assets.read'], ['procurement', 'briefcase', 'Suppliers & Contracts', 'assets.read'], ['purchasing', 'briefcase', 'Purchasing', 'assets.read'], ['hardware', 'briefcase', 'Stock & Audit', 'assets.read'],
+    ],
+    ] : []),
+    'Services' => [
+        ['services', 'activity', 'Discovered Services', 'services.read'],
+        ['bservices', 'git-merge', 'Business Services', 'services.read'],
+    ],
+    'Security' => [
+        ['secposture', 'shield-check', 'Security Posture', 'security.read'],
+        ['patches', 'shield-check', 'Patches', 'security.read'],
+        ['certs', 'key', 'Certificates', 'assets.security.read'],
+        ['exposed', 'shield-alert', 'Exposed Ports', 'assets.security.read'],
+        ['privsvc', 'shield-alert', 'Privileged Services', 'assets.security.read'],
+        ['localadmins', 'users', 'Local Administrators', 'assets.identity.read'],
+    ],
+    'Monitoring' => [
+        ...($assetsOn ? [['health', 'activity', 'Health & Alerts', 'assets.read']] : []),
+        ['collectors', 'activity', 'Collectors & Monitoring', 'collectors.read'],
+    ],
+    'Reports' => [
+        ['reports', 'line-chart', 'Reports & Analytics', 'reports.read'],
+        ['builder', 'clipboard-list', 'Report Builder', 'reports.read'],
+        ['board', 'line-chart', 'My Board', 'reports.read'],
+    ],
+    'Governance & Audit' => [
         ['governance', 'file-text', 'Governance & Requests', 'governance.read', 'bReq', 'warning'],
         ['iso', 'shield-check', 'ISO 42001 Readiness', 'iso.read', 'bIso', 'success'],
+        ['audit', 'clipboard-list', 'Audit Log', 'audit.read'],   // evidence trail for audits
     ],
-    'Operations' => [
-        ['collectors', 'activity', 'Collectors & Monitoring', 'collectors.read'],
+    'Integrations' => [
         ['integrations', 'plug', 'SIEM & Webhooks', 'integrations.read'],
-        ['audit', 'clipboard-list', 'Audit Log', 'audit.read'],
+        ['downloads', 'download', 'Downloads', 'collectors.read'],
     ],
     'Administration' => [
         ['users', 'users', 'User Management', 'users.read'],
@@ -40,7 +79,7 @@ $ico = static fn (string $id, string $cls = 'i'): string => '<svg class="' . $cl
 <html lang="en" data-bs-theme="light">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SAIP - Shadow AI Platform</title>
+<title>Argus</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -60,6 +99,9 @@ $ico = static fn (string $id, string $cls = 'i'): string => '<svg class="' . $cl
   <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
   <symbol id="i-sprout" viewBox="0 0 24 24"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></symbol>
   <symbol id="i-line-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+  <symbol id="i-git-merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></symbol>
   <symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
   <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
@@ -72,6 +114,7 @@ $ico = static fn (string $id, string $cls = 'i'): string => '<svg class="' . $cl
   <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
   <symbol id="i-building" viewBox="0 0 24 24"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4M10 10h4M10 14h4M10 18h4"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-briefcase" viewBox="0 0 24 24"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
 </defs></svg>
@@ -81,7 +124,7 @@ $ico = static fn (string $id, string $cls = 'i'): string => '<svg class="' . $cl
   <aside id="sidebar" class="sidebar" aria-label="Primary" style="--n:<?= max(1, $n) ?>;--fixed:<?= $fixed ?>px">
     <div class="sb-brand">
       <span class="sb-logo" aria-hidden="true"><?= $ico('shield-check') ?></span>
-      <span class="sb-brand-text lbl"><b>Shadow AI</b><small>Governance Platform</small></span>
+      <span class="sb-brand-text lbl"><span class="sb-plate"><img src="<?= $base ?>/assets/logo.png" alt="Service IT+" width="329" height="61"></span><small>Argus<br><i>See everything. Miss nothing.</i></small></span>
       <button class="sb-collapse nav-toggle" aria-label="Switch between full menu and icon rail" title="Full menu / icon rail"><?= $ico('panel') ?></button>
     </div>
 
@@ -130,9 +173,30 @@ $ico = static fn (string $id, string $cls = 'i'): string => '<svg class="' . $cl
 <script src="<?= $base ?>/assets/fqdn.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/fqdn.js') ?>"></script>
 <script src="<?= $base ?>/assets/reports.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/reports.js') ?>"></script>
 <script src="<?= $base ?>/assets/admin.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/admin.js') ?>"></script>
+<script src="<?= $base ?>/assets/assets.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/assets.js') ?>"></script>
 <script src="<?= $base ?>/assets/activity.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/activity.js') ?>"></script>
 <script src="<?= $base ?>/assets/integrations.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/integrations.js') ?>"></script>
 <script src="<?= $base ?>/assets/app.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/app.js') ?>"></script>
+<script src="<?= $base ?>/assets/insights.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/insights.js') ?>"></script>
+<script src="<?= $base ?>/assets/procurement.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/procurement.js') ?>"></script>
+<script src="<?= $base ?>/assets/purchasing.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/purchasing.js') ?>"></script>
+<script src="<?= $base ?>/assets/hardware.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/hardware.js') ?>"></script>
+<script src="<?= $base ?>/assets/locations.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/locations.js') ?>"></script>
+<script src="<?= $base ?>/assets/ipam.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/ipam.js') ?>"></script>
+<script src="<?= $base ?>/assets/monitor.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/monitor.js') ?>"></script>
+<script src="<?= $base ?>/assets/builder.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/builder.js') ?>"></script>
+<script src="<?= $base ?>/assets/snmp.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/snmp.js') ?>"></script>
+<script src="<?= $base ?>/assets/vcenter.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/vcenter.js') ?>"></script>
+<script src="<?= $base ?>/assets/maps.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/maps.js') ?>"></script>
+<script src="<?= $base ?>/assets/security.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/security.js') ?>"></script>
+<script src="<?= $base ?>/assets/netdisc.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/netdisc.js') ?>"></script>
+<script src="<?= $base ?>/assets/downloads.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/downloads.js') ?>"></script>
+<script src="<?= $base ?>/assets/assettypes.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/assettypes.js') ?>"></script>
+<script src="<?= $base ?>/assets/services.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/services.js') ?>"></script>
+<script src="<?= $base ?>/assets/eol.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/eol.js') ?>"></script>
+<script src="<?= $base ?>/assets/businessservices.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/businessservices.js') ?>"></script>
+<script src="<?= $base ?>/assets/record.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/record.js') ?>"></script>
+<script src="<?= $base ?>/assets/baseline.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/baseline.js') ?>"></script>
 <script src="<?= $base ?>/assets/menu.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/menu.js') ?>"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Saip;
 
-/** What Sysmon can track, what SAIP collects from it, and the JSON that carries it. Reference data shown under Collectors & Monitoring. */
+/** What Sysmon can track, what Argus collects from it, and the JSON that carries it. Reference data shown under Collectors & Monitoring. */
 final class SysmonCatalog
 {
     /** status: collected (always), optional (switchable in Monitoring options), not_collected (deliberately out of scope) */
@@ -26,7 +26,7 @@ final class SysmonCatalog
         ];
     }
 
-    /** Sysmon event field -> SAIP JSON field. */
+    /** Sysmon event field -> Argus JSON field. */
     public static function mapping(): array
     {
         $m = static fn (string $eid, string $sysmon, string $json, string $note) => ['eid' => $eid, 'sysmon' => $sysmon, 'json' => $json, 'note' => $note];
@@ -70,8 +70,8 @@ XML;
         ];
         return [
             ['key' => 'sysmon_dns_xml', 'title' => 'Sysmon Event ID 22 (raw XML as read from the Windows event log)', 'lang' => 'xml', 'body' => $raw22],
-            ['key' => 'ingest_request', 'title' => 'Collector → SAIP: POST /api/v1/events/ingest (headers X-Collector-Id, X-Api-Key)', 'lang' => 'json', 'body' => json_encode($ingest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)],
-            ['key' => 'ingest_response', 'title' => 'SAIP response', 'lang' => 'json', 'body' => json_encode(['status' => 'ok', 'received' => 2, 'accepted' => 2, 'duplicates' => 0, 'unmatched' => 0, 'excluded' => 0, 'rejected' => [], 'config_version' => 14], JSON_PRETTY_PRINT)],
+            ['key' => 'ingest_request', 'title' => 'Collector → Argus: POST /api/v1/events/ingest (headers X-Collector-Id, X-Api-Key)', 'lang' => 'json', 'body' => json_encode($ingest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)],
+            ['key' => 'ingest_response', 'title' => 'Argus response', 'lang' => 'json', 'body' => json_encode(['status' => 'ok', 'received' => 2, 'accepted' => 2, 'duplicates' => 0, 'unmatched' => 0, 'excluded' => 0, 'rejected' => [], 'config_version' => 14], JSON_PRETTY_PRINT)],
             ['key' => 'config', 'title' => 'Central rules: GET /api/v1/collector/config?since=N', 'lang' => 'json', 'body' => json_encode(['config_version' => 14, 'rules' => [['domain' => 'chatgpt.com', 'matching_rule' => 'subdomain', 'domain_type' => 'primary', 'service_id' => 1, 'service' => 'ChatGPT', 'classification' => 'unsanctioned']], 'monitoring' => ['dns_events' => true, 'network_events' => false, 'discovery' => true, 'discovery_hints' => ['ai', 'gpt', 'llm'], 'interval_minutes' => 5]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)],
             ['key' => 'heartbeat', 'title' => 'Collector health: POST /api/v1/collector/heartbeat', 'lang' => 'json', 'body' => json_encode(['collector_version' => '2.0.0', 'status' => 'ok', 'config_version' => 14, 'spool_depth' => 0, 'failed_submissions' => 0, 'workstation_ip' => '10.20.30.41'], JSON_PRETTY_PRINT)],
             ['key' => 'siem_json', 'title' => 'SIEM / webhook event (JSON envelope; webhooks add X-SAIP-Signature = sha256 HMAC of "timestamp.body")', 'lang' => 'json', 'body' => json_encode(['delivery_id' => 'a1b2c3d4e5f60718', 'sent_at' => '2026-10-30T09:16:00Z', 'tenant' => 'acme', 'events' => [['id' => 'o5521', 'type' => 'shadow_ai.detected', 'time' => '2026-10-30T09:15:02Z', 'tenant' => 'acme', 'data' => ['service' => 'ChatGPT', 'classification' => 'unsanctioned', 'computer' => 'WS-FIN-03', 'host' => 'chatgpt.com', 'process' => 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe']]]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)],

@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  One-command, hands-off workstation installer for the SAIP collector. Run once in an elevated PowerShell (or as SYSTEM from GPO / Intune / SCCM).
+  One-command, hands-off workstation installer for the Argus collector. Run once in an elevated PowerShell (or as SYSTEM from GPO / Intune / SCCM).
   It installs Sysmon and proves it logs DNS, makes Chrome/Edge/Brave/Firefox visible to Sysmon (machine policy, no manual registry or browser
-  settings), enrolls the PC with SAIP, schedules the collector, and prints a pass/fail summary. Safe to run again (it repairs and updates).
-.PARAMETER ServerUrl         SAIP API address, e.g. https://saip.example.com/api/v1 (reachable from this PC; not 127.0.0.1 unless SAIP runs here).
+  settings), enrolls the PC with Argus, schedules the collector, and prints a pass/fail summary. Safe to run again (it repairs and updates).
+.PARAMETER ServerUrl         Argus API address, e.g. https://saip.example.com/api/v1 (reachable from this PC; not 127.0.0.1 unless Argus runs here).
 .PARAMETER EnrollmentKey     Company enrollment key (Collectors & Monitoring -> New enrollment key). Omit if collector.config.json already has it.
 .PARAMETER InstallDir        Where the collector lives. Default C:\Tools\SaipCollector.
 .PARAMETER IntervalMinutes   How often the collector runs. Default 5.
@@ -64,10 +64,10 @@ Write-Host '[3/7] Checking that the server is reachable'
 $base = $cfg.serverUrl.TrimEnd('/')
 try {
     Invoke-WebRequest -Uri "$base/collector/config" -UseBasicParsing -TimeoutSec 15 | Out-Null
-    Add-Result 'SAIP server reachable' $true $base
+    Add-Result 'Argus server reachable' $true $base
 } catch {
     $code = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
-    if ($code -in 401, 403) { Add-Result 'SAIP server reachable' $true "$base (HTTP $code is expected before enrollment)" }
+    if ($code -in 401, 403) { Add-Result 'Argus server reachable' $true "$base (HTTP $code is expected before enrollment)" }
     else { throw "Cannot reach $base ($($_.Exception.Message)). Check the address, DNS, firewall and proxy, then run again." }
 }
 
@@ -111,7 +111,7 @@ if (-not $SkipBrowserPolicy) {
 
 Write-Host '[6/7] Enrolling this PC and running the collector once'
 & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'Collect-AiUsage.ps1') -ConfigPath $cfgPath
-Add-Result 'Collector enrolled and ran' ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { 'registered with SAIP' } else { "exit code $LASTEXITCODE; see $($cfg.dataDir)\collector-error.log" })
+Add-Result 'Collector enrolled and ran' ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { 'registered with Argus' } else { "exit code $LASTEXITCODE; see $($cfg.dataDir)\collector-error.log" })
 
 Write-Host "[7/7] Scheduling the collector every $IntervalMinutes minute(s)"
 try {
@@ -124,5 +124,5 @@ Write-Host 'Installation summary'
 $summary | Format-Table -AutoSize -Wrap | Out-Host
 if ($summary | Where-Object Result -eq 'ATTENTION') { Write-Warning 'Some checks need attention (see above). Fix the cause and run this script again; it is safe to repeat.' }
 else { Write-Host 'All checks passed.' -ForegroundColor Green }
-Write-Host 'In the SAIP console open Collectors & Monitoring: this PC should be listed (click Authorize if it shows PENDING).'
+Write-Host 'In the Argus console open Collectors & Monitoring: this PC should be listed (click Authorize if it shows PENDING).'
 Write-Host "Logs and state: $($cfg.dataDir)   |   See recent lookups: $InstallDir\Show-SysmonDns.ps1 -Match 'chrome|msedge'"

@@ -166,12 +166,14 @@ final class IntegrationsModule extends Controller
     {
         $t = $this->tid($req); $b = $this->body($req);
         $name = $this->str($b, 'name', 100, true);
-        $token = 'saip_siem_' . bin2hex(random_bytes(24));
-        Db::run('INSERT INTO api_tokens (tenant_id, name, token_hash, created_by) VALUES (?,?,?,?)', [$t, $name, hash('sha256', $token), $this->actor($req)]);
+        $scope = (string)($b['scope'] ?? 'siem.read');
+        if (!in_array($scope, ['siem.read', 'inventory.upload', 'network.discover'], true)) throw new ApiException(422, 'validation_failed', 'scope must be siem.read, inventory.upload or network.discover.', ['scope' => 'invalid']);
+        $token = ($scope === 'siem.read' ? 'saip_siem_' : ($scope === 'network.discover' ? 'saip_net_' : 'saip_inv_')) . bin2hex(random_bytes(24));
+        Db::run('INSERT INTO api_tokens (tenant_id, name, token_hash, scope, created_by) VALUES (?,?,?,?,?)', [$t, $name, hash('sha256', $token), $scope, $this->actor($req)]);
         $id = Db::insertId();
         EventBus::reset();
-        Audit::log($this->actor($req), 'api_token_created', $name, null, $t);
-        return $this->json($res, ['id' => $id, 'token' => $token, 'note' => 'Shown once. Send it as "Authorization: Bearer <token>".'], 201);
+        Audit::log($this->actor($req), 'api_token_created', $name, ['scope' => $scope], $t);
+        return $this->json($res, ['id' => $id, 'token' => $token, 'note' => $scope === 'siem.read' ? 'Shown once. Send it as "Authorization: Bearer <token>".' : ($scope === 'network.discover' ? 'Shown once. Give it to Discover-Network.ps1 (-Token) on the one host that scans the approved ranges.' : 'Shown once. POST scan files to /api/v1/inventory/upload with "Authorization: Bearer <token>".')], 201);
     }
 
     public function tokenDelete(Request $req, Response $res): Response

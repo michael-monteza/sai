@@ -88,7 +88,7 @@ final class Installer
         return array_column($pdo->query('SELECT TABLE_NAME t FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = "BASE TABLE"')->fetchAll(), 't');
     }
 
-    /** Describes what is already in the database: nothing, an unrelated schema, or an earlier SAIP install. */
+    /** Describes what is already in the database: nothing, an unrelated schema, or an earlier Argus install. */
     public static function inspect(PDO $pdo): array
     {
         $t = self::tables($pdo);

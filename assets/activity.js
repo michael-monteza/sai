@@ -52,6 +52,6 @@ async function activityPanel(host, opts = {}) {
 
 /** Modal with the full event log of one computer (all services). */
 function openComputerEvents(name) {
-  const m = modal(`<i class="fa-solid fa-list me-2 text-info"></i>${E(name)} &mdash; event log`, '<div id="ceHost"></div>', '', 'modal-xl');
+  const m = openPanel(`<i class="fa-solid fa-list me-2 text-info"></i>${E(name)} &mdash; event log`, '<div id="ceHost"></div>', '', 'modal-xl');
   activityPanel($('#ceHost', m.el), { computer: name });
 }
