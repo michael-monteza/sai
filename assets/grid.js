@@ -18,10 +18,22 @@ class DataGrid {
     this.remote = typeof o.server === 'function'; this.reqId = 0; this.facetKey = '';
     const saved = this.restore();
     this.q = ''; this.f = {}; this.page = 1; this.sel = new Set();
+    this.preset = o.preset || null;   // { label, fn(row) }: set when a dashboard count was clicked; "Show all" removes it
     this.sort = saved.sort && this.cols.some(c => c.key === saved.sort.key) ? saved.sort : (o.sort || null);
     this.size = [10, 25, 50, 100].includes(saved.size) ? saved.size : this.o.pageSize;
     this.build();
+    if (typeof S !== 'undefined' && S.keepGrid) this.restoreView();
     this.update();
+  }
+
+  /* ---- search, filters and page survive a visit to a record (sessionStorage, restored only when coming back from one) ---- */
+  saveView() { try { sessionStorage.setItem('saip.gridview.' + this.o.id, JSON.stringify({ q: this.q, f: this.f, page: this.page })); } catch { /* storage unavailable */ } }
+  restoreView() {
+    let v; try { v = JSON.parse(sessionStorage.getItem('saip.gridview.' + this.o.id) || 'null'); } catch { v = null; }
+    if (!v) return;
+    this.q = v.q || ''; this.f = v.f || {}; this.page = v.page || 1;
+    const q = this.host.querySelector('[data-dg="q"]'); if (q) q.value = this.q;
+    this.host.querySelectorAll('[data-dg-f]').forEach(el => { el.value = this.f[el.dataset.dgF] || ''; });
   }
 
   /* ---- state ---- */
@@ -37,6 +49,7 @@ class DataGrid {
   build() {
     const o = this.o, filterable = this.cols.some(c => c.filter);
     this.host.innerHTML = `<div class="dg">
+      <div data-dg="preset"></div>
       <div class="dg-bar d-flex flex-wrap gap-2 align-items-center p-3 pb-2">
         <div class="input-group input-group-sm dg-search" style="max-width:320px"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span><input type="search" class="form-control" placeholder="Search" aria-label="Search" data-dg="q"></div>
         ${filterable ? '<button class="btn btn-sm btn-outline-secondary" data-dg="clear" title="Clear search and filters"><i class="fa-solid fa-filter-circle-xmark"></i> Clear</button>' : ''}
@@ -46,7 +59,7 @@ class DataGrid {
       <div class="dg-bulk d-none px-3 pb-2"><div class="alert alert-info py-2 mb-0 d-flex flex-wrap gap-2 align-items-center small"><b data-dg="selcount"></b>
         ${(o.bulk || []).map((b, i) => `<button class="btn btn-sm ${b.danger ? 'btn-outline-danger' : 'btn-outline-secondary'}" data-dg-bulk="${i}">${b.icon ? `<i class="fa-solid ${b.icon}"></i> ` : ''}${E(b.label)}</button>`).join('')}
         <button class="btn btn-sm btn-link ms-auto" data-dg="unsel">Clear selection</button></div></div>
-      <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead>
+      <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0 dg-table${this.hasActions() ? ' dg-act' : ''}"><thead>
         <tr>${this.hasSelect() ? '<th style="width:34px"><input type="checkbox" class="form-check-input" data-dg="all" title="Select all filtered rows"></th>' : ''}
           ${this.cols.map((c, i) => `<th class="${c.num ? 'text-end ' : ''}${c.nowrap ? 'text-nowrap ' : ''}dg-th" data-dg-sort="${i}" role="button" tabindex="0">${E(c.label)} <i class="fa-solid fa-sort dg-ind text-secondary"></i></th>`).join('')}
           ${this.hasActions() ? '<th class="text-end" style="width:1%">Actions</th>' : ''}</tr>
@@ -58,7 +71,8 @@ class DataGrid {
     const h = this.host;
     h.querySelector('[data-dg="q"]').oninput = e => { clearTimeout(this.qt); this.qt = setTimeout(() => { this.q = e.target.value.trim().toLowerCase(); this.page = 1; this.update(); }, 200); };
     h.querySelectorAll('[data-dg-f]').forEach(el => el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = e => { this.f[el.dataset.dgF] = this.remote ? e.target.value.trim() : e.target.value.trim().toLowerCase(); this.page = 1; this.update(); });
-    const clr = h.querySelector('[data-dg="clear"]'); if (clr) clr.onclick = () => { this.q = ''; this.f = {}; h.querySelector('[data-dg="q"]').value = ''; h.querySelectorAll('[data-dg-f]').forEach(el => el.value = ''); this.page = 1; this.update(); };
+    h.querySelector('[data-dg="preset"]').onclick = e => { if (e.target.closest('[data-dg="presetoff"]')) { this.preset = null; this.page = 1; this.update(); } };
+    const clr = h.querySelector('[data-dg="clear"]'); if (clr) clr.onclick = () => { this.preset = null; this.q = ''; this.f = {}; h.querySelector('[data-dg="q"]').value = ''; h.querySelectorAll('[data-dg-f]').forEach(el => el.value = ''); this.page = 1; this.update(); };
     h.querySelectorAll('[data-dg-sort]').forEach(th => { const go = () => this.toggleSort(this.cols[+th.dataset.dgSort].key); th.onclick = go; th.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
     h.querySelector('[data-dg="size"]').onchange = e => { this.size = +e.target.value; this.page = 1; this.persist(); this.update(); };
     h.querySelector('[data-dg="export"]').onclick = () => this.exportCsv();
@@ -95,6 +109,7 @@ class DataGrid {
   compute() {
     const sel = [...this.host.querySelectorAll('[data-dg-f]')];
     let rows = this.rows.filter(r => {
+      if (this.preset && !this.preset.fn(r)) return false;
       if (this.q && !this.cols.some(c => this.txt(c, r).toLowerCase().includes(this.q))) return false;
       return sel.every(el => { const v = this.f[el.dataset.dgF]; if (!v) return true; const t = this.txt(this.cols[+el.dataset.dgF], r).toLowerCase(); return el.tagName === 'SELECT' ? t === v : t.includes(v); });
     });
@@ -114,8 +129,13 @@ class DataGrid {
 
   /* ---- drawing ---- */
   update() {
+    this.saveView();
     if (this.remote) return this.fetchRemote();
-    this.paint(this.compute(), null);
+    const rows = this.compute(); this.drawPreset(rows.length); this.paint(rows, null);
+  }
+  drawPreset(n) {
+    const el = this.host.querySelector('[data-dg="preset"]'); if (!el) return;
+    el.innerHTML = this.preset ? `<div class="alert alert-warning py-2 mx-3 mt-3 mb-0 d-flex flex-wrap align-items-center gap-2 small"><i class="fa-solid fa-filter"></i><span>Showing only <b>${E(this.preset.label)}</b>: ${fmtN(n)} of ${fmtN(this.rows.length)}</span><button class="btn btn-sm btn-outline-secondary ms-auto" data-dg="presetoff">Show all ${fmtN(this.rows.length)}</button></div>` : '';
   }
 
   /** Server-side mode: o.server({ page, size, q, filters:{col:value}, sort:{key,dir} }) -> { rows, total, facets?:{col:[values]} }. */
@@ -215,11 +235,15 @@ async function deleteFlow({ path, ids, title, intro = '', describe = () => '', e
   const pv = await act(() => api('POST', path, { ids, preview: true, ...extra }));
   if (!pv) return false;
   const i = pv.preview, names = (i.names || []).slice(0, 8).map(n => `<li>${E(n)}</li>`).join('') + ((i.names || []).length > 8 ? `<li class="text-secondary">and ${i.names.length - 8} more</li>` : '');
-  return new Promise(resolve => {
-    const m = modal(E(title), `${intro}<ul class="small">${names}</ul>${describe(i)}<div class="small text-danger mt-2"><i class="fa-solid fa-triangle-exclamation me-1"></i>This cannot be undone. The deletion is recorded in the audit log.</div>`,
-      `<button class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-sm btn-danger" id="dfGo">${E(button)}</button>`);
-    let ok = false;
-    m.el.addEventListener('hidden.bs.modal', () => resolve(ok));
-    $('#dfGo', m.el).onclick = async () => { const r = await act(() => api('POST', path, { ids, ...extra })); if (r) { ok = true; toast(done, 'success'); } m.close(); };
-  });
+  const body = `${intro}<ul class="small">${names}</ul>${describe(i)}<div class="small text-danger mt-2"><i class="fa-solid fa-triangle-exclamation me-1"></i>This cannot be undone. The deletion is recorded in the audit log.</div>`;
+  if (!(await confirmModal({ title, body, button, danger: true, icon: 'fa-trash' }))) return false;
+  const r = await act(() => api('POST', path, { ids, ...extra }));
+  if (r) toast(done, 'success');
+  return !!r;
 }
+/* Row action menus must not be clipped by the table's scroll area: give every grid dropdown a fixed (viewport) position.
+   Bootstrap 5 has no data-bs-strategy attribute, so the instance is created here, before Bootstrap's own click handler runs. */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-bs-toggle="dropdown"][data-bs-strategy="fixed"]');
+  if (b && window.bootstrap) bootstrap.Dropdown.getOrCreateInstance(b, { popperConfig: d => ({ ...d, strategy: 'fixed' }) });
+}, true);

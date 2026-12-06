@@ -37,11 +37,11 @@ final class Rbac
                 if ($p !== '*' && !str_ends_with($p, '.*')) $all[$p] = true;
             }
         }
-        $all['assets.pii.read'] = true;   // names and emails of employees: admins only
-        foreach (['inventory', 'registry', 'discovery', 'workstations', 'assets', 'collectors', 'governance', 'iso', 'adoption', 'users', 'tenants', 'integrations'] as $a) {
+        $all['assets.pii.read'] = true; $all['assets.import'] = true; $all['assets.lifecycle'] = true; $all['assets.security.read'] = true; $all['assets.financial.read'] = true; $all['assets.identity.read'] = true; $all['assets.network.scan'] = true; $all['assets.baseline.write'] = true;   // names and emails of employees: admins only
+        foreach (['inventory', 'registry', 'discovery', 'workstations', 'assets', 'collectors', 'governance', 'iso', 'adoption', 'users', 'tenants', 'integrations', 'services', 'security'] as $a) {
             foreach (['read', 'write', 'delete'] as $x) $all["$a.$x"] = true;
         }
-        foreach (['monitoring.write', 'retention.write', 'audit.read', 'reports.read', 'dashboard.read', 'settings.auth'] as $p) $all[$p] = true;
+        foreach (['monitoring.write', 'retention.write', 'audit.read', 'reports.read', 'reports.write', 'dashboard.read', 'settings.auth'] as $p) $all[$p] = true;
         return array_values(array_filter(array_keys($all), static fn ($p) => self::can($role, $p)));
     }
 }

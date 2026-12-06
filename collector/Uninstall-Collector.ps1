@@ -1,5 +1,5 @@
 <#
-.SYNOPSIS  Removes the scheduled task and restores the browser DNS policies SAIP set; optionally removes Sysmon and local data. Run as Administrator.
+.SYNOPSIS  Removes the scheduled task and restores the browser DNS policies Argus set; optionally removes Sysmon and local data. Run as Administrator.
 .PARAMETER KeepBrowserPolicy  Leave the Chrome/Edge/Brave/Firefox DNS policies in place.
 #>
 [CmdletBinding(SupportsShouldProcess)]

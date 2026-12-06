@@ -1,11 +1,13 @@
 'use strict';
 /* Reports & Analytics: sanctioned vs unsanctioned, network activity, exports, coverage, retention. */
 async function reports() {
+  const pre = takePreset('reports'); if (pre) { S.repName = pre; S.repDays = { 'warranty-expiry': 90, 'contracts-ending': 90, 'certificate-expiry': 30, 'refresh-forecast': 365, 'unsupported-software': 180 }[pre] || S.repDays; }
   const days = S.repDays || 30, name = S.repName || 'usage-by-service';
   const [sm, cat, ret, rep] = await Promise.all([api('GET', 'dashboard/summary?days=' + days), api('GET', 'reports'), api('GET', 'retention'), api('GET', `reports/${name}?days=${days}`)]);
   const t = sm.totals, cv = sm.coverage, w = can('retention.write');
   const card = (label, val, sub, c) => `<div class="col-6 col-xl"><div class="card kpi h-100" style="--c:${c}"><div class="small text-secondary">${label}</div><div class="v">${val}</div><div class="small text-secondary">${sub}</div></div></div>`;
   const pct = v => v == null ? '-' : v + '%';
+  const REPORT_TAB = { 'warranty-expiry': 'finance', 'refresh-forecast': 'finance', 'certificate-expiry': 'certificates', 'privileged-services': 'services', 'exposed-ports': 'security', 'scan-problems': 'scans' };   // the record tab that shows what the row is about
   const cell = (k, v) => k === 'sanction_status' ? statusPill(v) : /_(observed|seen)$|^first_|^last_/.test(k) ? fmtDT(v) : (k === 'active' || k === 'archived') ? (+v ? 'Yes' : 'No') : typeof v === 'number' || /^\d+$/.test(v ?? '') ? fmtN(v) : E(v ?? '');
   const q = f => dl(`reports/${name}?days=${days}&format=${f}`);
   $('#view').innerHTML = pageHead('<i class="fa-solid fa-chart-line text-info"></i> Reports &amp; Analytics', 'Sanctioned vs unsanctioned activity, network activity and exports', `
@@ -36,14 +38,15 @@ async function reports() {
     ${w ? '<div class="mt-2"><button class="btn btn-info btn-sm" id="rSave">Save retention</button></div>' : ''}</div>`;
   new DataGrid({ el: '#rpGrid', id: 'report-' + name, rows: rep.rows.map((r, i) => ({ _i: i, ...r })), rowKey: '_i', exportName: name, pageSize: 10,
     columns: Object.entries(rep.columns).map(([k, l]) => ({ key: k, label: String(l).replace('(UTC)', '(local time)'), num: /events|connections|workstations|hits|services|spool|failed|count|share|port/i.test(k) || undefined,
-      filter: /sanction_status|status|domain_type|matching_rule|active|archived/.test(k) ? 'select' : undefined, render: r => cell(k, r[k]) })), empty: 'No data in this period.' });
+      filter: /sanction_status|status|domain_type|matching_rule|active|archived/.test(k) ? 'select' : undefined, render: r => k === 'hostname' && r.asset_id && REPORT_TAB[name] ? `<a href="#asset/${r.asset_id}/${REPORT_TAB[name]}">${E(r[k])}</a>` : cell(k, r[k]) })), empty: 'No data in this period.' });
   chart('cRt', { type: 'bar', data: { labels: sm.trend.map(r => String(r.d).slice(5)), datasets: [
     { label: 'Sanctioned', data: sm.trend.map(r => +r.sanctioned), backgroundColor: '#10b981', stack: 's' },
     { label: 'Unsanctioned / review', data: sm.trend.map(r => +r.unsanctioned), backgroundColor: '#ef4444', stack: 's' }] },
     options: { maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }, plugins: { legend: { position: 'bottom' } } } });
   $('#rDays').onchange = e => { S.repDays = +e.target.value; reports(); };
   $('#rName').onchange = e => { S.repName = e.target.value; reports(); };
-  $('#lim').onclick = e => { e.preventDefault(); modal('What this data cannot tell you', `<ul class="small mb-0">${sm.limitations.map(l => `<li class="mb-2">${E(l)}</li>`).join('')}</ul>`); };
+  $('#lim').onclick = e => { e.preventDefault(); const old = $('#limNote'); if (old) { old.remove(); return; }   // a note under the link, not a window
+    const n = document.createElement('div'); n.id = 'limNote'; n.className = 'alert alert-secondary small mt-2 mb-0'; n.innerHTML = `<b>What this data cannot tell you</b><ul class="mb-0 mt-1">${sm.limitations.map(l => `<li class="mb-1">${E(l)}</li>`).join('')}</ul>`; $('#lim').parentElement.after(n); };
   if ($('#rSave')) $('#rSave').onclick = () => act(async () => {
     const b = {}; document.querySelectorAll('[data-r]').forEach(i => b[i.dataset.r] = +i.value);
     await api('POST', 'retention', b); toast('Retention saved', 'success'); });

@@ -1,0 +1,11 @@
+ALTER TABLE assets DROP COLUMN IF EXISTS gl_code;
+ALTER TABLE assets DROP COLUMN IF EXISTS depreciation_method;
+ALTER TABLE assets DROP COLUMN IF EXISTS salvage_value;
+ALTER TABLE assets DROP COLUMN IF EXISTS invoice_number;
+ALTER TABLE assets DROP COLUMN IF EXISTS po_number;
+ALTER TABLE assets DROP COLUMN IF EXISTS cost;
+ALTER TABLE assets DROP COLUMN IF EXISTS supplier_id;
+DROP TABLE IF EXISTS contract_assets;
+DROP TABLE IF EXISTS contracts;
+DROP TABLE IF EXISTS suppliers;
+ALTER TABLE tenants DROP COLUMN IF EXISTS currency;

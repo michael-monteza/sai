@@ -11,7 +11,7 @@ require __DIR__ . '/../app/Xlsx.php';
 
 $root = dirname(__DIR__);
 $version = trim((string)@file_get_contents($root . '/VERSION')) ?: '0.0.0';
-$skipDirs = ['dist', 'legacy', 'legacy-v1', 'tests', '.git', '.claude'];
+$skipDirs = ['dist', 'legacy', 'legacy-v1', 'tests', '.git', '.claude', '.mock-tmp'];
 $skipFiles = ['config/config.php', 'config/app.key', 'config/installed.lock', 'config/initial-admin.txt', 'sidebar-component.html'];
 $files = [];
 $it = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), static function (SplFileInfo $f) use ($root, $skipDirs): bool {
@@ -28,3 +28,16 @@ $files['saip/config/.gitkeep'] = '';
 $out = "$root/dist/saip-$version.zip";
 file_put_contents($out, Saip\Xlsx::zip($files));
 printf("Built %s (%d files, %.1f MB)\n", $out, count($files), filesize($out) / 1048576);
+
+// Stand-alone collector package for offline deployment (GPO, Intune, file share). The console also serves one with this server's address filled in.
+$col = [];
+foreach (glob($root . '/collector/*') ?: [] as $f) { $n = basename($f); if (is_file($f) && preg_match('/\.(ps1|xml|json)$/i', $n)) $col["SaipCollector/$n"] = (string)file_get_contents($f); }
+$colOut = "$root/dist/SaipCollector-$version.zip";
+file_put_contents($colOut, Saip\Xlsx::zip($col));
+printf("Built %s (%d files)\n", $colOut, count($col));
+
+// SHA-256 of every package, so the copy on the server can be checked against the one that was built.
+$sums = '';
+foreach ([$out, $colOut] as $p) $sums .= hash_file('sha256', $p) . '  ' . basename($p) . "\n";
+file_put_contents("$root/dist/SHA256SUMS-$version.txt", $sums);
+echo $sums;

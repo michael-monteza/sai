@@ -17,7 +17,7 @@ final class ErrorHandler
         if ($e instanceof HttpNotFoundException) $e = new ApiException(404, 'not_found', 'Unknown endpoint.');
         elseif ($e instanceof HttpMethodNotAllowedException) $e = new ApiException(405, 'method_not_allowed', 'Method not allowed for this endpoint.');
         elseif (!$e instanceof ApiException) {
-            error_log('[SAIP ' . Controller::$requestId . '] ' . $e);
+            error_log('[Argus ' . Controller::$requestId . '] ' . $e);
             $e = new ApiException(500, 'server_error', 'Internal server error.');
         }
         $err = ['code' => $e->errorCode, 'message' => $e->getMessage()];

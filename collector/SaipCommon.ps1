@@ -1,4 +1,4 @@
-# Shared helpers for the SAIP collector scripts. Dot-source it:  . (Join-Path $PSScriptRoot 'SaipCommon.ps1')
+# Shared helpers for the Argus collector scripts. Dot-source it:  . (Join-Path $PSScriptRoot 'SaipCommon.ps1')
 
 function Test-SaipAdmin {
     ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')

@@ -3,7 +3,7 @@
 <html lang="en" data-bs-theme="light">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SAIP - Sign in</title>
+<title>Argus - Sign in</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -11,7 +11,7 @@
 </head>
 <body class="d-flex align-items-center justify-content-center login-body">
 <form method="post" action="<?= $base ?>/login" class="card p-4 login-card" autocomplete="off">
-  <div class="d-flex align-items-center gap-2 mb-3"><span class="brand-mark login-mark">SAI</span><div><div class="fw-bold">Shadow AI Platform</div><div class="small text-secondary">Sign in to your console</div></div></div>
+  <div class="d-flex align-items-center gap-2 mb-3"><div><img class="login-logo" src="<?= $base ?>/assets/logo.png" alt="Service IT+" width="329" height="61"><div class="fw-bold mt-2">Argus</div><div class="small fst-italic text-info">See everything. Miss nothing.</div><div class="small text-secondary">Sign in to your console</div></div></div>
   <?php if ($error): ?><div class="alert alert-danger py-2 small" role="alert"><?= htmlspecialchars($error, ENT_QUOTES) ?></div><?php endif; ?>
   <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf, ENT_QUOTES) ?>">
   <label class="form-label small" for="u">Username</label>

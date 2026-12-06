@@ -1,0 +1,2 @@
+ALTER TABLE assets DROP INDEX IF EXISTS idx_assets_type;
+ALTER TABLE assets DROP COLUMN IF EXISTS type_key;

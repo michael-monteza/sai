@@ -58,7 +58,7 @@ final class PagesModule extends Controller
         Auth::startSession(Auth::isHttps($req));
         $u = Auth::user();
         if (!$u) return $this->redirect($res, self::base($req) . '/login');
-        return $this->view($res, 'shell', ['user' => $u, 'csrf' => Auth::csrf(), 'base' => self::base($req), 'can' => static fn (string $p) => Rbac::can($u['role'], $p)]);
+        return $this->view($res, 'shell', ['user' => $u, 'csrf' => Auth::csrf(), 'base' => self::base($req), 'can' => static fn (string $p) => Rbac::can($u['role'], $p) && \Saip\Licensing::allows(\Saip\Licensing::tenantOf($u), $p)]);
     }
 
     public function loginForm(Request $req, Response $res): Response

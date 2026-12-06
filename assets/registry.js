@@ -31,7 +31,7 @@ async function registry() {
     actions: s => [{ inline: true, key: 'domains', label: 'DNS domains', icon: 'fa-sitemap' }, { inline: true, key: 'manage', label: w ? 'Edit service' : 'View service', icon: w ? 'fa-pen' : 'fa-eye' }]
       .concat(w ? [{ key: 'archive', label: +s.archived ? 'Restore' : 'Archive', icon: +s.archived ? 'fa-box-open' : 'fa-box-archive' }] : [], dlt ? [{ inline: true, key: 'delete', label: 'Delete service', icon: 'fa-trash', danger: true }] : []),
     onAction: async (k, s) => {
-      if (k === 'domains') domainsModal(s); else if (k === 'manage') openService(s.id, registry);
+      if (k === 'domains') domainsModal(s); else if (k === 'manage') openServicePage(s.id);
       else if (k === 'archive') act(async () => { await api('POST', 'services/' + s.id, { archived: !+s.archived }); toast(+s.archived ? 'Restored' : 'Archived', 'success'); again(); });
       else if (k === 'delete' && await deleteServices([s])) again(); },
     bulk: w ? [{ label: 'Set classification', icon: 'fa-tags', fn: rs => bulkClassify(rs, again) },
@@ -42,14 +42,14 @@ async function registry() {
 
 /** Set one classification on many services (Inventory and Registry bulk action). */
 function bulkClassify(rs, after) {
-  const m = modal(`Set classification for ${rs.length} service${rs.length > 1 ? 's' : ''}`, `<select id="bcCls" class="form-select form-select-sm">${opts(Object.keys(CLASSES), 'unsanctioned', k => CLASSES[k])}</select>
+  const m = openPanel(`Set classification for ${rs.length} service${rs.length > 1 ? 's' : ''}`, `<select id="bcCls" class="form-select form-select-sm">${opts(Object.keys(CLASSES), 'unsanctioned', k => CLASSES[k])}</select>
     <div class="small text-secondary mt-2">Excluded means known non-AI: collectors stop reporting these domains.</div>`, '<button class="btn btn-info btn-sm" id="bcGo">Apply</button>');
   $('#bcGo', m.el).onclick = () => act(async () => { for (const s of rs) await api('POST', 'services/' + s.id, { sanction_status: $('#bcCls', m.el).value }); m.close(); toast(`${rs.length} updated`, 'success'); after(); });
 }
 
 function domainsModal(s) {
   const w = can('registry.write'), dlt = can('registry.delete');
-  const m = modal(`${E(s.service_name)} &mdash; DNS domains`, `
+  const m = openPanel(`${E(s.service_name)} &mdash; DNS domains`, `
     <div class="d-flex align-items-center gap-2 mb-3"><span class="small text-secondary">Classification</span>
       <select id="dmCls" class="form-select form-select-sm w-auto" ${w ? '' : 'disabled'}>${opts(Object.keys(CLASSES), s.sanction_status, k => CLASSES[k])}</select>
       ${w ? `<label class="form-check-label small ms-3"><input type="checkbox" class="form-check-input me-1" id="dmArch" ${+s.archived ? 'checked' : ''}>Archived</label>` : ''}</div>
@@ -82,12 +82,13 @@ async function registryHistory() {
   const { history } = await api('GET', 'registry/history');
   const diff = h => { try { const b = JSON.parse(h.before_json || 'null') || {}, a = JSON.parse(h.after_json || 'null') || {};
     return Object.keys({ ...b, ...a }).map(k => `<span class="mono">${E(k)}</span>: ${E(JSON.stringify(b[k] ?? null))} &rarr; <b>${E(JSON.stringify(a[k] ?? null))}</b>`).join('<br>'); } catch { return ''; } };
-  modal('Registry change history', `<div class="table-responsive" style="max-height:60vh"><table class="table table-sm"><thead><tr><th>Time (local time)</th><th>By</th><th>Action</th><th>Record</th><th>Change</th></tr></thead><tbody>
+  openPanel('Registry change history', `<div class="table-responsive" style="max-height:60vh"><table class="table table-sm"><thead><tr><th>Time (local time)</th><th>By</th><th>Action</th><th>Record</th><th>Change</th></tr></thead><tbody>
     ${history.map(h => `<tr><td class="small text-nowrap">${fmtDT(h.timestamp)}</td><td>${E(h.administrator)}</td><td><span class="pill p-info">${E(h.action)}</span></td><td>${E(h.affected_record)}</td><td class="small">${diff(h)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-center text-secondary py-3">No changes recorded yet.</td></tr>'}</tbody></table></div>`, '', 'modal-xl');
 }
 
 /* ---------------- Domain Discovery ---------------- */
 async function discovery() {
+  if (takePreset('discovery')) S.discStatus = 'open';   // from the Dashboard: the same New + Under review set it counted
   const st = (S.discStatus ||= 'open');
   const { domains, counts } = await api('GET', 'discovery?status=' + st);
   const { services } = can('inventory.read') ? await api('GET', 'services') : { services: [] };
@@ -96,13 +97,13 @@ async function discovery() {
   const pill = { new: 'p-info', under_review: 'p-warn', classified: 'p-ok', excluded: 'p-mute' };
   const label = k => k.replace('_', ' ');
   $('#view').innerHTML = pageHead('Domain Discovery', 'Hostnames reported by collectors that are not in the registry. They are <b>not</b> counted as AI usage until you classify them. Only hostnames matching server-defined hints are sent by collectors.') + `
-  <div class="d-flex flex-wrap gap-2 mb-3">${chips.map(([k, l, n]) => `<button class="btn btn-sm ${k === st ? 'btn-info' : 'btn-outline-secondary'}" data-st="${k}">${l} <span class="badge text-bg-light">${n}</span></button>`).join('')}</div>
+  <ul class="nav nav-tabs mb-3">${chips.map(([k, l, n]) => `<li class="nav-item"><button class="nav-link ${k === st ? 'active' : ''}" data-st="${k}" type="button">${l} <span class="badge text-bg-light">${n}</span></button></li>`).join('')}</ul>
   <div class="card"><div id="dcGrid"></div></div>`;
   document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { S.discStatus = b.dataset.st; discovery(); });
   const setStatus = (rs, action, notes) => act(async () => { for (const d of rs) await api('POST', 'discovery/' + d.id, { action, notes }); toast(`${rs.length} updated`, 'success'); discovery(); });
   const open = d => d.status === 'new' || d.status === 'under_review';
-  const excludeModal = rs => formModal({ title: `Exclude ${rs.length} hostname${rs.length > 1 ? 's' : ''}`, icon: 'fa-ban', note: 'Excluded hostnames are known non-AI: collectors skip them and they are not counted.', submit: 'Exclude', submitIcon: 'fa-ban',
-    fields: [{ name: 'notes', label: 'Note (why is this not AI?)', type: 'textarea', rows: 2, maxlength: 500 }], save: async v => { for (const d of rs) await api('POST', 'discovery/' + d.id, { action: 'exclude', notes: v.notes }); }, done: () => { toast('Excluded', 'success'); discovery(); } });
+  const excludeModal = rs => formHere({ title: `Exclude ${rs.length} hostname${rs.length > 1 ? 's' : ''}`, icon: 'fa-ban', note: 'Excluded hostnames are known non-AI: collectors skip them and they are not counted.', submit: 'Exclude', submitIcon: 'fa-ban',
+    fields: [{ name: 'notes', label: 'Note (why is this not AI?)', type: 'textarea', rows: 2, maxlength: 500 }], save: async v => { for (const d of rs) await api('POST', 'discovery/' + d.id, { action: 'exclude', notes: v.notes }); }, done: () => toast('Excluded', 'success') });
   new DataGrid({ el: '#dcGrid', id: 'discovery', rows: domains, exportName: 'domain-discovery', sort: { key: 'last_seen', dir: 'desc' },
     columns: [
       { key: 'domain', label: 'Domain', filter: 'text', text: d => `${d.domain} ${d.notes || ''} ${d.service_name || ''}`, sort: d => d.domain,
@@ -127,9 +128,9 @@ async function discovery() {
   $('#dcGrid').addEventListener('click', e => { const a = e.target.closest('[data-h]'); if (a) { e.preventDefault(); showHosts(a.dataset.h, a.dataset.d); } });
   const showHosts = (id, name) => act(async () => {
     const { hosts } = await api('GET', `discovery/${id}/hosts`);
-    modal(E(name) + ' &mdash; workstations', `<table class="table table-sm"><thead><tr><th>Computer</th><th>Hits</th><th>First</th><th>Last</th></tr></thead><tbody>${hosts.map(h => `<tr><td>${E(h.computer_name)}</td><td>${h.hit_count}</td><td class="small">${fmtDT(h.first_seen)}</td><td class="small">${fmtDT(h.last_seen)}</td></tr>`).join('')}</tbody></table>`); });
+    openPanel(E(name) + ' &mdash; workstations', `<table class="table table-sm"><thead><tr><th>Computer</th><th>Hits</th><th>First</th><th>Last</th></tr></thead><tbody>${hosts.map(h => `<tr><td>${E(h.computer_name)}</td><td>${h.hit_count}</td><td class="small">${fmtDT(h.first_seen)}</td><td class="small">${fmtDT(h.last_seen)}</td></tr>`).join('')}</tbody></table>`); });
   const classifyModal = b => {
-    const m = modal('Classify ' + E(b.dataset.d), `<label class="form-label small">Classification</label><select id="cl" class="form-select form-select-sm mb-2">${opts(['unsanctioned', 'under_review', 'sanctioned'], 'unsanctioned', k => CLASSES[k])}</select>
+    const m = openPanel('Classify ' + E(b.dataset.d), `<label class="form-label small">Classification</label><select id="cl" class="form-select form-select-sm mb-2">${opts(['unsanctioned', 'under_review', 'sanctioned'], 'unsanctioned', k => CLASSES[k])}</select>
       <label class="form-label small">Attach to existing service</label><select id="p_sid" class="form-select form-select-sm mb-2"><option value="">- create a new service -</option>${services.map(s => `<option value="${s.id}">${E(s.service_name)}</option>`).join('')}</select>
       <div id="p_new"><label class="form-label small">New service name</label><input id="p_name" class="form-control form-control-sm mb-2"><label class="form-label small">Provider</label><input id="p_prov" class="form-control form-control-sm"></div>
       <div class="small text-secondary mt-2">Choose <b>Exclude</b> instead if this is not an AI service.</div>`, '<button class="btn btn-info btn-sm" id="p_ok">Add to registry</button>');
@@ -177,13 +178,15 @@ async function collectors() {
     if (action === 'revoke' && !(await confirmModal({ title: 'Revoke collectors', danger: true, button: 'Revoke', icon: 'fa-ban', body: `<p class="small mb-0">Revoke <b>${rs.length}</b> collector(s) permanently? They must re-register to send data again.</p>` }))) return;
     let key = null;
     for (const r of rs) { const x = await api('POST', 'collectors/' + r.id, { action }); if (x.api_key) key = x.api_key; }
-    if (key) { modal('New collector API key', `<p class="small text-warning">Shown once. Apply on the workstation: <code>Collect-AiUsage.ps1 -SetApiKey &lt;key&gt;</code></p><pre class="feed">${E(key)}</pre>`); document.querySelector('.modal').addEventListener('hidden.bs.modal', collectors); }
+    if (key) showSecret({ title: 'New collector API key', sub: 'Collectors', back: '#collectors', note: 'Shown once. Apply on the workstation with Collect-AiUsage.ps1 -SetApiKey <key>', text: key });
     else { toast(`${rs.length} collector(s) updated`, 'success'); collectors(); } });
-  new DataGrid({ el: '#coGrid', id: 'collectors', rows, exportName: 'collectors', sort: { key: 'computer_name', dir: 'asc' },
+  const coPre = takePreset('collectors') === 'offline';
+  new DataGrid({ el: '#coGrid', id: 'collectors', rows, preset: coPre ? { label: 'authorized collectors not reporting in the last 15 minutes', fn: r => r.status === 'authorized' && !+r.online } : null, exportName: 'collectors', sort: { key: 'computer_name', dir: 'asc' },
     columns: [
       { key: 'computer_name', label: 'Computer', filter: 'text', text: r => `${r.computer_name} ${r.workstation_ip || r.mac_address || ''}`, sort: r => r.computer_name,
         render: r => `<span class="fw-semibold">${E(r.computer_name)}</span><div class="small text-secondary mono">${E(r.workstation_ip || r.mac_address || '')}</div>` },
       { key: 'status', label: 'Status', filter: 'select', render: r => `<span class="pill ${cs[r.status]}">${E(r.status).toUpperCase()}</span>` },
+      { key: 'asset_state', label: 'Asset', filter: 'select', text: r => r.asset_state || 'none', render: r => r.asset_id ? `<a href="#assets" class="text-decoration-none"><span class="pill ${r.asset_state === 'managed' ? 'p-ok' : 'p-warn'}">${E(r.asset_state).toUpperCase()}</span></a>` : '<span class="text-secondary">-</span>' },
       { key: 'health', label: 'Health', filter: 'select', text: healthOf, render: r => health(r) },
       { key: 'last_seen', label: 'Last seen', nowrap: true, render: r => `<span class="small">${fmtDT(r.last_seen)}</span>` },
       { key: 'collector_version', label: 'Version', filter: 'select' },
@@ -203,5 +206,5 @@ async function collectors() {
   if ($('#ipRef')) $('#ipRef').onclick = () => { const b = $('#ipRef'); b.disabled = true; b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Resolving&hellip;'; act(async () => { const r = await api('POST', 'ip-map/refresh', {}); toast(`${r.status.usable} dedicated and ${r.status.shared} shared addresses; collectors resync automatically`, 'success'); }).finally(collectors); };
   if ($('#enr')) $('#enr').onclick = async () => { if (!(await confirmModal({ title: 'New enrollment key', icon: 'fa-key', danger: true, button: 'Generate', body: '<p class="small mb-0">The previous key stops working for new registrations. Registered collectors are unaffected.</p>' }))) return; act(async () => {
     const r = await api('POST', 'enrollment/regenerate');
-    modal('Enrollment key', `<p class="small text-warning">Shown once. Put it in <code>collector.config.json</code> on workstations to be enrolled.</p><pre class="feed">${E(JSON.stringify({ serverUrl: base, enrollmentKey: r.enrollment_key }, null, 2))}</pre>`); }); };
+    showSecret({ title: 'Enrollment key', sub: 'Collectors', back: '#collectors', note: 'Shown once. Put it in collector.config.json on workstations to be enrolled.', text: JSON.stringify({ serverUrl: base, enrollmentKey: r.enrollment_key }, null, 2) }); }); };
 }

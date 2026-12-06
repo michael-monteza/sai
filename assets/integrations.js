@@ -2,7 +2,42 @@
 /* SIEM & webhooks, Google authentication settings, Sysmon capability reference. */
 
 const copyText = async (t, label = 'Copied') => { try { await navigator.clipboard.writeText(t); toast(label, 'success'); } catch { toast('Copy failed: select the text and copy it manually.', 'danger'); } };
-const secretModal = (title, text, note) => modal(`<i class="fa-solid fa-key me-2 text-warning"></i>${E(title)}`, `<p class="small text-warning">${E(note)}</p><pre class="feed" id="secTxt">${E(text)}</pre>`, '<button class="btn btn-sm btn-outline-secondary" id="secCopy"><i class="fa-regular fa-copy"></i> Copy</button><button class="btn btn-sm btn-info" data-bs-dismiss="modal">Done</button>');
+const INT_EVENT_LABEL = { 'audit.event': 'Audit', 'shadow_ai.detected': 'Shadow AI', 'discovery.new_domain': 'New domain', 'usage.event': 'Usage stream' };
+
+/** Add or edit an integration as a page: #f/integration or #f/integration/{id}. A new webhook ends on its show-once signing secret. */
+FORMS.integration = async arg => {
+  const d = await api('GET', 'integrations'), i = arg ? d.integrations.find(x => +x.id === +arg) : null;
+  if (arg && !i) { toast('Integration not found', 'danger'); leaveTo('#integrations'); return; }
+  const m = formPage({ title: i ? `Edit ${i.name}` : 'Add integration', icon: 'fa-plug', sub: 'SIEM & Webhooks', back: formBack('#integrations'), backLabel: 'Back to SIEM & Webhooks', submit: i ? 'Save' : 'Create',
+    values: i ? { ...i, active: !!+i.active, secret: '', ...Object.fromEntries(Object.keys(d.event_types).map(t => ['ev:' + t, i.events.includes(t)])) } : { kind: 'webhook', format: 'json', protocol: 'udp', port: 514, active: true, ...Object.fromEntries(Object.keys(d.event_types).map(t => ['ev:' + t, t !== 'usage.event'])) },
+    note: 'Webhook and Splunk URLs must be public https:// addresses. Secrets are stored encrypted and never shown again.',
+    fields: [{ name: 'name', label: 'Name', required: true, maxlength: 100, col: 6 }, { name: 'kind', label: 'Type', type: 'select', col: 6, options: [['webhook', 'Webhook (HTTPS, signed JSON or CEF)'], ['splunk_hec', 'Splunk HTTP Event Collector'], ['syslog', 'Syslog (UDP/TCP, CEF or JSON)']], readonly: !!i },
+      { name: 'url', label: 'Endpoint URL', col: 12, mono: true, placeholder: 'https://siem.example.com/hooks/saip', maxlength: 500 },
+      { name: 'host', label: 'Syslog host', col: 5, mono: true }, { name: 'port', label: 'Port', type: 'number', col: 3 }, { name: 'protocol', label: 'Protocol', type: 'select', options: ['udp', 'tcp'], col: 4 },
+      { name: 'format', label: 'Format', type: 'select', col: 4, options: [['json', 'JSON'], ['cef', 'CEF (ArcSight, QRadar, Sentinel)']] },
+      { name: 'secret', label: i ? 'Replace secret / token (optional)' : 'Signing secret / HEC token', type: 'password', col: 8, help: 'Webhook: leave blank to generate a signing secret. Splunk: the HEC token (required).' },
+      ...Object.entries(d.event_types).map(([t, l]) => ({ name: 'ev:' + t, label: `${INT_EVENT_LABEL[t]}: ${l}`, type: 'checkbox', col: 12 })), { name: 'active', label: 'Active', type: 'checkbox', col: 12 }],
+    save: v => { const b = { name: v.name, kind: v.kind, url: v.url, host: v.host, port: v.port, protocol: v.protocol, format: v.format, secret: v.secret, active: v.active, events: Object.keys(d.event_types).filter(t => v['ev:' + t]) }; return api('POST', i ? 'integrations/' + i.id : 'integrations', b); },
+    done: r => { toast(i ? 'Integration saved' : 'Integration created', 'success'); if (r.signing_secret) { S.secret = { title: 'Webhook signing secret', sub: 'SIEM & Webhooks', note: 'Shown once. Use it to verify the X-SAIP-Signature header (HMAC-SHA256 of "timestamp.body").', text: r.signing_secret, back: '#integrations' }; return '#f/secret'; } } });
+  const field = n => m.el.querySelector(`[name="${n}"]`)?.closest('[class*="col-md-"]');
+  const sync = () => { const k = m.el.querySelector('[name=kind]').value; ['url'].forEach(n => field(n).style.display = k === 'syslog' ? 'none' : ''); ['host', 'port', 'protocol'].forEach(n => field(n).style.display = k === 'syslog' ? '' : 'none'); field('format').style.display = k === 'splunk_hec' ? 'none' : ''; };
+  m.el.querySelector('[name=kind]').onchange = sync; sync();
+};
+
+/** Create an API token: #f/token, ending on the show-once token. */
+FORMS.token = async () => formPage({ title: 'Create API token', icon: 'fa-key', sub: 'SIEM & Webhooks', back: formBack('#integrations'), backLabel: 'Back to SIEM & Webhooks', submit: 'Create',
+  fields: [{ name: 'name', label: 'Name (for example the SIEM or server it is for)', required: true, maxlength: 100 }, { name: 'scope', label: 'Allows', type: 'select', options: [['siem.read', 'Read events (SIEM pull)'], ['inventory.upload', 'Upload hardware & software scans only'], ['network.discover', 'Network discovery agent (approved ranges only)']] }],
+  save: v => api('POST', 'integration-tokens', v), done: r => { S.secret = { title: 'API token', sub: 'SIEM & Webhooks', note: r.note, text: r.token, back: '#integrations' }; return '#f/secret'; } });
+
+/** Delivery log of one integration: #f/deliveries/{id}. */
+FORMS.deliveries = async arg => {
+  const d = await api('GET', 'integrations'), i = d.integrations.find(x => +x.id === +arg);
+  if (!i) { toast('Integration not found', 'danger'); leaveTo('#integrations'); return; }
+  const { deliveries: rows } = await api('GET', `integrations/${i.id}/deliveries`);
+  $('#view').innerHTML = `<a href="${E(formBack('#integrations'))}" class="small d-inline-block mb-2"><i class="fa-solid fa-arrow-left"></i> Back to SIEM &amp; Webhooks</a>${pageHead(`Deliveries &mdash; ${E(i.name)}`, 'SIEM & Webhooks')}<div class="card"><div id="dvGrid"></div></div>`;
+  new DataGrid({ el: '#dvGrid', id: 'deliveries', rows, pageSize: 10, sort: { key: 'id', dir: 'desc' }, empty: 'No deliveries yet.', columns: [
+    { key: 'created_at', label: 'Time (local time)', nowrap: true, render: r => fmtDT(r.created_at) }, { key: 'status', label: 'Result', filter: 'select', render: r => `<span class="pill ${r.status === 'ok' ? 'p-ok' : 'p-bad'}">${E(r.status).toUpperCase()}</span>` }, { key: 'event_count', label: 'Events', num: true }, { key: 'http_status', label: 'HTTP', num: true }, { key: 'duration_ms', label: 'ms', num: true }, { key: 'error', label: 'Error', render: r => `<span class="small text-danger">${E(r.error || '')}</span>` }] });
+};
 
 /* ---------------- SIEM & Webhooks ---------------- */
 async function integrations() {
@@ -18,26 +53,9 @@ async function integrations() {
   <div class="card mb-3"><div class="d-flex flex-wrap justify-content-between align-items-center p-3 pb-0"><h6 class="text-white mb-0"><i class="fa-solid fa-key me-2 text-info"></i>SIEM pull API tokens</h6>${w ? addBtn('Create token', 'tkAdd') : ''}</div>
     <div class="px-3 pt-2 small text-secondary">Poll with <code>Authorization: Bearer &lt;token&gt;</code>: <code>GET ${E(location.origin + BASE)}${E(d.pull.events)}?since_id=0&amp;limit=500&amp;types=audit.event,shadow_ai.detected&amp;format=json|jsonl|cef</code> and <code>${E(d.pull.usage)}</code> for the raw usage stream. Use the returned <code>next_id</code> as the next <code>since_id</code>.</div><div id="tkGrid"></div></div>`;
 
-  const secretOnce = (r, what) => { if (!r.signing_secret) return; const m = secretModal(what, r.signing_secret, 'Shown once. Use it to verify the X-SAIP-Signature header (HMAC-SHA256 of "timestamp.body").'); $('#secCopy', m.el).onclick = () => copyText(r.signing_secret); };
-  const form = i => {
-    const m = formModal({ title: i ? `Edit ${i.name}` : 'Add integration', icon: 'fa-plug', size: 'modal-lg', submit: i ? 'Save' : 'Create',
-      values: i ? { ...i, active: !!+i.active, secret: '', ...Object.fromEntries(Object.keys(d.event_types).map(t => ['ev:' + t, i.events.includes(t)])) } : { kind: 'webhook', format: 'json', protocol: 'udp', port: 514, active: true, ...Object.fromEntries(Object.keys(d.event_types).map(t => ['ev:' + t, t !== 'usage.event'])) },
-      note: 'Webhook and Splunk URLs must be public https:// addresses. Secrets are stored encrypted and never shown again.',
-      fields: [{ name: 'name', label: 'Name', required: true, maxlength: 100, col: 6 }, { name: 'kind', label: 'Type', type: 'select', col: 6, options: [['webhook', 'Webhook (HTTPS, signed JSON or CEF)'], ['splunk_hec', 'Splunk HTTP Event Collector'], ['syslog', 'Syslog (UDP/TCP, CEF or JSON)']], readonly: !!i },
-        { name: 'url', label: 'Endpoint URL', col: 12, mono: true, placeholder: 'https://siem.example.com/hooks/saip', maxlength: 500 },
-        { name: 'host', label: 'Syslog host', col: 5, mono: true }, { name: 'port', label: 'Port', type: 'number', col: 3 }, { name: 'protocol', label: 'Protocol', type: 'select', options: ['udp', 'tcp'], col: 4 },
-        { name: 'format', label: 'Format', type: 'select', col: 4, options: [['json', 'JSON'], ['cef', 'CEF (ArcSight, QRadar, Sentinel)']] },
-        { name: 'secret', label: i ? 'Replace secret / token (optional)' : 'Signing secret / HEC token', type: 'password', col: 8, help: 'Webhook: leave blank to generate a signing secret. Splunk: the HEC token (required).' },
-        ...Object.entries(d.event_types).map(([t, l]) => ({ name: 'ev:' + t, label: `${evLabel[t]}: ${l}`, type: 'checkbox', col: 12 })), { name: 'active', label: 'Active', type: 'checkbox', col: 12 }],
-      save: v => { const b = { name: v.name, kind: v.kind, url: v.url, host: v.host, port: v.port, protocol: v.protocol, format: v.format, secret: v.secret, active: v.active, events: Object.keys(d.event_types).filter(t => v['ev:' + t]) }; return api('POST', i ? 'integrations/' + i.id : 'integrations', b); },
-      done: r => { toast(i ? 'Integration saved' : 'Integration created', 'success'); const go = () => integrations(); if (r.signing_secret) { secretOnce(r, 'Webhook signing secret'); document.querySelector('.modal').addEventListener('hidden.bs.modal', go); } else go(); } });
-    const field = n => m.el.querySelector(`[name="${n}"]`)?.closest('[class*="col-md-"]');
-    const sync = () => { const k = m.el.querySelector('[name=kind]').value; ['url'].forEach(n => field(n).style.display = k === 'syslog' ? 'none' : ''); ['host', 'port', 'protocol'].forEach(n => field(n).style.display = k === 'syslog' ? '' : 'none'); field('format').style.display = k === 'splunk_hec' ? 'none' : ''; };
-    m.el.querySelector('[name=kind]').onchange = sync; sync();
-  };
+  const form = i => openForm('integration', i ? i.id : '');
   const remove = rs => deleteFlow({ path: 'integrations/delete', ids: rs.map(r => +r.id), title: rs.length > 1 ? `Delete ${rs.length} integrations` : 'Delete integration', describe: () => '<p class="small mb-0">Delivery stops immediately. Events already delivered are not recalled.</p>', done: 'Deleted' });
-  const deliveries = async i => { const { deliveries: rows } = await api('GET', `integrations/${i.id}/deliveries`); modal(`Deliveries &mdash; ${E(i.name)}`, `<div id="dvGrid"></div>`, '', 'modal-lg'); new DataGrid({ el: '#dvGrid', id: 'deliveries', rows, pageSize: 10, sort: { key: 'id', dir: 'desc' }, empty: 'No deliveries yet.', columns: [
-    { key: 'created_at', label: 'Time (local time)', nowrap: true, render: r => fmtDT(r.created_at) }, { key: 'status', label: 'Result', filter: 'select', render: r => `<span class="pill ${r.status === 'ok' ? 'p-ok' : 'p-bad'}">${E(r.status).toUpperCase()}</span>` }, { key: 'event_count', label: 'Events', num: true }, { key: 'http_status', label: 'HTTP', num: true }, { key: 'duration_ms', label: 'ms', num: true }, { key: 'error', label: 'Error', render: r => `<span class="small text-danger">${E(r.error || '')}</span>` }] }); };
+  const deliveries = i => openForm('deliveries', i.id);
   new DataGrid({ el: '#inGrid', id: 'integrations', rows: d.integrations, exportName: 'integrations', sort: { key: 'name', dir: 'asc' }, empty: 'No integrations yet. Add a webhook, Splunk HEC or syslog destination.', onRowClick: i => deliveries(i),
     columns: [{ key: 'name', label: 'Name', filter: 'text', render: i => `<b class="text-white">${E(i.name)}</b>` }, { key: 'kind', label: 'Type', filter: 'select', text: i => kindLabel[i.kind], render: i => `<span class="pill p-info">${E(kindLabel[i.kind])}</span>` },
       { key: 'dest', label: 'Destination', text: dest, render: i => `<span class="mono small">${E(dest(i))}</span>` }, { key: 'format', label: 'Format', filter: 'select', render: i => E(i.format.toUpperCase()) },
@@ -50,15 +68,14 @@ async function integrations() {
       if (k === 'delete') { if (await remove([i])) integrations(); return; }
       if (k === 'test') return act(async () => { const r = await api('POST', `integrations/${i.id}/test`, {}); toast(r.ok ? `Test delivered (${r.ms} ms)` : 'Test failed: ' + r.error, r.ok ? 'success' : 'danger'); });
       if (k === 'run') return act(async () => { const r = await api('POST', `integrations/${i.id}/run`, {}); const x = r.results[0]; toast(x ? (x.status === 'ok' ? `${x.sent} event(s) delivered` : x.status === 'idle' ? 'Nothing pending' : 'Failed: ' + x.error) : 'Nothing due', x && x.status === 'failed' ? 'danger' : 'success'); integrations(); });
-      if (k === 'rotate') return act(async () => { const r = await api('POST', 'integrations/' + i.id, { name: i.name, rotate_secret: true }); secretOnce(r, 'New signing secret'); });
+      if (k === 'rotate') return act(async () => { const r = await api('POST', 'integrations/' + i.id, { name: i.name, rotate_secret: true }); if (r.signing_secret) showSecret({ title: 'New signing secret', sub: 'SIEM & Webhooks', note: 'Shown once. Use it to verify the X-SAIP-Signature header (HMAC-SHA256 of "timestamp.body").', text: r.signing_secret, back: '#integrations' }); });
       if (k === 'reset') return act(async () => { await api('POST', 'integrations/' + i.id, { name: i.name, reset_failures: true }); toast('Failure counter reset', 'success'); integrations(); }); } });
   new DataGrid({ el: '#tkGrid', id: 'tokens', rows: d.tokens, exportName: 'api-tokens', pageSize: 10, empty: 'No tokens. Create one to let a SIEM pull events.',
     columns: [{ key: 'name', label: 'Token', filter: 'text', render: t => `<b>${E(t.name)}</b>` }, { key: 'scope', label: 'Scope' }, { key: 'last_used_at', label: 'Last used', render: t => t.last_used_at ? fmtDT(t.last_used_at) : '<span class="text-secondary">never</span>' }, { key: 'created_by', label: 'Created by' }, { key: 'created_at', label: 'Created', render: t => fmtDT(t.created_at) }],
     actions: () => dlt ? [{ inline: true, key: 'revoke', label: 'Revoke token', icon: 'fa-trash', danger: true }] : [],
     onAction: async (k, t) => { if (await deleteFlow({ path: 'integration-tokens/delete', ids: [+t.id], title: 'Revoke token', describe: () => '<p class="small mb-0">Any SIEM using this token stops working immediately.</p>', button: 'Revoke', done: 'Token revoked' })) integrations(); } });
   if ($('#inAdd')) $('#inAdd').onclick = () => form(null);
-  if ($('#tkAdd')) $('#tkAdd').onclick = () => formModal({ title: 'Create API token', icon: 'fa-key', submit: 'Create', fields: [{ name: 'name', label: 'Name (for example the SIEM it is for)', required: true, maxlength: 100 }],
-    save: v => api('POST', 'integration-tokens', v), done: r => { const m = secretModal('API token', r.token, r.note); $('#secCopy', m.el).onclick = () => copyText(r.token); m.el.addEventListener('hidden.bs.modal', integrations); } });
+  if ($('#tkAdd')) $('#tkAdd').onclick = () => openForm('token');
 }
 
 /* ---------------- Authentication (Google Sign-In) ---------------- */
@@ -89,7 +106,7 @@ async function authentication() {
 async function sysmonModal() {
   const d = await api('GET', 'sysmon');
   const pill = s => `<span class="pill ${{ collected: 'p-ok', optional: 'p-info', not_collected: 'p-mute' }[s]}">${{ collected: 'COLLECTED', optional: d.monitoring.network_events ? 'ENABLED' : 'OPTIONAL (OFF)', not_collected: 'NOT COLLECTED' }[s]}</span>`;
-  const xml = sel => `<!-- SAIP Sysmon configuration: collects only what SAIP uses. Apply with: Sysmon64.exe -c sysmon-config.xml -->
+  const xml = sel => `<!-- Argus Sysmon configuration: collects only what Argus uses. Apply with: Sysmon64.exe -c sysmon-config.xml -->
 <Sysmon schemaversion="4.90">
   <EventFiltering>
     <!-- ${sel.has(22) ? 'Event ID 22: DNS queries (exclude noise)' : 'DNS disabled'} -->
@@ -117,7 +134,7 @@ async function sysmonModal() {
         <Initiated condition="is">false</Initiated>
       </NetworkConnect>
     </RuleGroup>` : `<RuleGroup name="net" groupRelation="or"><NetworkConnect onmatch="include"/></RuleGroup>`}
-    <!-- An empty "include" logs nothing: these types are not used by SAIP. -->
+    <!-- An empty "include" logs nothing: these types are not used by Argus. -->
     <RuleGroup name="off" groupRelation="or">
       <ProcessCreate onmatch="include"/><FileCreateTime onmatch="include"/><ProcessTerminate onmatch="include"/><ImageLoad onmatch="include"/>
       <FileCreate onmatch="include"/><RegistryEvent onmatch="include"/><FileCreateStreamHash onmatch="include"/><FileDelete onmatch="include"/>
@@ -125,10 +142,10 @@ async function sysmonModal() {
   </EventFiltering>
 </Sysmon>
 `;
-  const m = modal('<i class="fa-solid fa-microchip me-2 text-info"></i>Sysmon capabilities', `
+  const m = openPanel('<i class="fa-solid fa-microchip me-2 text-info"></i>Sysmon capabilities', `
     <ul class="nav nav-tabs mb-3" role="tablist">${[['smEv', 'Events tracked', 'fa-list'], ['smJs', 'JSON data', 'fa-code'], ['smMap', 'Field mapping', 'fa-right-left'], ['smCfg', 'Config builder', 'fa-gears']].map(([id, l, ic], i) => `<li class="nav-item"><button class="nav-link ${i ? '' : 'active'}" data-bs-toggle="tab" data-bs-target="#${id}" type="button"><i class="fa-solid ${ic} me-1"></i>${l}</button></li>`).join('')}</ul>
     <div class="tab-content">
-      <div class="tab-pane fade show active" id="smEv"><p class="small text-secondary">Sysmon (System Monitor) records detailed Windows activity as events. SAIP deliberately reads only what identifies AI-service use; everything else is left alone to protect privacy and keep volume low. Enable network connections under Collectors &amp; Monitoring &rarr; Monitoring options.</p><div id="smEvGrid"></div></div>
+      <div class="tab-pane fade show active" id="smEv"><p class="small text-secondary">Sysmon (System Monitor) records detailed Windows activity as events. Argus deliberately reads only what identifies AI-service use; everything else is left alone to protect privacy and keep volume low. Enable network connections under Collectors &amp; Monitoring &rarr; Monitoring options.</p><div id="smEvGrid"></div></div>
       <div class="tab-pane fade" id="smJs">${d.samples.map((s, i) => `<div class="mb-3"><div class="d-flex justify-content-between align-items-center mb-1"><b class="small text-white">${E(s.title)}</b><button class="btn btn-sm btn-outline-secondary" data-cp="${i}"><i class="fa-regular fa-copy"></i> Copy</button></div><pre class="feed small" style="color:#1f2340;white-space:pre-wrap;overflow-x:auto">${E(s.body)}</pre></div>`).join('')}</div>
       <div class="tab-pane fade" id="smMap"><p class="small text-secondary">How a Sysmon event field becomes a field in the JSON the collector sends. The computer name always comes from the authenticated collector, never from the payload.</p><div id="smMapGrid"></div></div>
       <div class="tab-pane fade" id="smCfg"><p class="small text-secondary">Pick the events to log, copy or download the Sysmon configuration, and apply it on the workstation.</p>
@@ -136,10 +153,10 @@ async function sysmonModal() {
         <pre class="feed small" id="cfOut" style="color:#1f2340;white-space:pre-wrap;max-height:320px;overflow:auto"></pre>
         <div class="d-flex gap-2"><button class="btn btn-sm btn-outline-secondary" id="cfCopy"><i class="fa-regular fa-copy"></i> Copy</button><button class="btn btn-sm btn-info" id="cfDl"><i class="fa-solid fa-download"></i> Download sysmon-config.xml</button></div></div></div>`, '', 'modal-xl');
   new DataGrid({ el: $('#smEvGrid', m.el), id: 'sysmon-events', rows: d.events, rowKey: 'id', pageSize: 25, exportName: 'sysmon-events', sort: { key: 'id', dir: 'asc' }, columns: [
-    { key: 'id', label: 'Event ID', num: true, render: r => `<b class="text-white">${r.id}</b>` }, { key: 'name', label: 'Event', filter: 'text', render: r => `<b>${E(r.name)}</b><div class="small text-secondary">${E(r.what)}</div>` }, { key: 'status', label: 'SAIP', filter: 'select', text: r => ({ collected: 'Collected', optional: 'Optional', not_collected: 'Not collected' })[r.status], render: r => pill(r.status) },
-    { key: 'fields', label: 'Key fields', render: r => `<span class="small mono">${E(r.fields)}</span>` }, { key: 'saip', label: 'How SAIP uses it', render: r => `<span class="small text-secondary">${E(r.saip)}</span>` }] });
+    { key: 'id', label: 'Event ID', num: true, render: r => `<b class="text-white">${r.id}</b>` }, { key: 'name', label: 'Event', filter: 'text', render: r => `<b>${E(r.name)}</b><div class="small text-secondary">${E(r.what)}</div>` }, { key: 'status', label: 'Argus', filter: 'select', text: r => ({ collected: 'Collected', optional: 'Optional', not_collected: 'Not collected' })[r.status], render: r => pill(r.status) },
+    { key: 'fields', label: 'Key fields', render: r => `<span class="small mono">${E(r.fields)}</span>` }, { key: 'saip', label: 'How Argus uses it', render: r => `<span class="small text-secondary">${E(r.saip)}</span>` }] });
   new DataGrid({ el: $('#smMapGrid', m.el), id: 'sysmon-map', rows: d.mapping.map((r, i) => ({ ...r, _i: i })), rowKey: '_i', pageSize: 25, exportName: 'sysmon-field-mapping', columns: [
-    { key: 'eid', label: 'Event ID', filter: 'select' }, { key: 'sysmon', label: 'Sysmon field', render: r => `<span class="mono">${E(r.sysmon)}</span>` }, { key: 'json', label: 'SAIP JSON field', render: r => `<span class="mono text-info">${E(r.json)}</span>` }, { key: 'note', label: 'Notes', render: r => `<span class="small text-secondary">${E(r.note)}</span>` }] });
+    { key: 'eid', label: 'Event ID', filter: 'select' }, { key: 'sysmon', label: 'Sysmon field', render: r => `<span class="mono">${E(r.sysmon)}</span>` }, { key: 'json', label: 'Argus JSON field', render: r => `<span class="mono text-info">${E(r.json)}</span>` }, { key: 'note', label: 'Notes', render: r => `<span class="small text-secondary">${E(r.note)}</span>` }] });
   m.el.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => copyText(d.samples[+b.dataset.cp].body));
   const draw = () => { const sel = new Set([22]); if ($('#cf3', m.el).checked) sel.add(3); $('#cfOut', m.el).textContent = xml(sel); };
   $('#cf3', m.el).onchange = draw; draw();

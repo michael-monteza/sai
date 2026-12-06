@@ -16,3 +16,10 @@ sidebar-component.html
 *.log
 *.bak
 tools/_*
+
+# Licence signing key: issuer only, never in the repository or on a server
+licence-private*.key
+*.licence.json
+
+# Local scratch
+.mock-tmp/

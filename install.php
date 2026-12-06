@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * SAIP web installer and upgrader.
+ * Argus web installer and upgrader.
  *   Not installed yet  -> setup wizard (requirements, site URL, database, data choice, company and administrator).
  *   Already installed  -> upgrade page (applies new database migrations after a super administrator signs in).
  * Once installed the wizard is locked (config/installed.lock). Delete this file after installation if the wizard could not.
@@ -138,13 +138,13 @@ if (I::installed()) {
         }
     }
 
-    $body = '<h1>SAIP upgrade</h1><p class="sub">This application is already installed. This page applies database changes that come with a newer version.</p>';
+    $body = '<h1>Argus upgrade</h1><p class="sub">This application is already installed. This page applies database changes that come with a newer version.</p>';
     $base = I::siteUrl();
     if (!empty($done)) {
         $body .= '<div class="card"><div class="msg ok">Upgrade complete. Now running version <b>' . e($codeVersion) . '</b>.</div><ul class="log">';
         foreach ($log as $l) $body .= '<li>' . e($l) . '</li>';
-        $body .= '</ul><p><a class="btn" href="' . e($base) . '/login">Open SAIP</a></p></div>';
-        layout('SAIP upgrade', $body);
+        $body .= '</ul><p><a class="btn" href="' . e($base) . '/login">Open Argus</a></p></div>';
+        layout('Argus upgrade', $body);
         exit;
     }
     $needs = $pending || ($lock['version'] ?? '') !== $codeVersion;
@@ -152,7 +152,7 @@ if (I::installed()) {
         . '<tr><td>Pending database migrations</td><td>' . ($pending ? e(implode(', ', $pending)) : 'none') . '</td></tr></table></div>';
     if ($msg) $body .= '<div class="msg bad">' . e($msg) . '</div>';
     if (!$needs) {
-        $body .= '<div class="msg ok">Everything is up to date. Nothing to do.</div><p><a class="btn" href="' . e($base) . '/login">Open SAIP</a></p>';
+        $body .= '<div class="msg ok">Everything is up to date. Nothing to do.</div><p><a class="btn" href="' . e($base) . '/login">Open Argus</a></p>';
     } elseif ($runtime) {
         $body .= '<form method="post" class="card" autocomplete="off"><h2>Run the upgrade</h2>
 <div class="msg warn">Take a database backup first (for example <code>mysqldump --single-transaction saip &gt; backup.sql</code>) and keep the existing <code>config/</code> folder.</div>
@@ -163,7 +163,7 @@ if (I::installed()) {
 <label class="opt"><input type="checkbox" name="backup" value="1"><span><b>I have a current backup</b>of the database and the config folder.</span></label>
 <p><button type="submit">Upgrade now</button></p></form>';
     }
-    layout('SAIP upgrade', $body);
+    layout('Argus upgrade', $body);
     exit;
 }
 
@@ -274,8 +274,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') === 'install') {
         // 3. existing data ------------------------------------------------------------------------------------------------------
         $found = I::inspect($work);
         if ($dataMode === 'migrate') {
-            if (!$found['saip']) throw new RuntimeException('There is no earlier SAIP data in this database to migrate. Choose "Fresh install" instead.');
-            $say("Existing SAIP data kept: {$found['companies']} company(ies), {$found['users']} user(s), {$found['events']} event(s)");
+            if (!$found['saip']) throw new RuntimeException('There is no earlier Argus data in this database to migrate. Choose "Fresh install" instead.');
+            $say("Existing Argus data kept: {$found['companies']} company(ies), {$found['users']} user(s), {$found['events']} event(s)");
         } elseif ($found['tables'] > 0) {
             if (post('wipe') !== $d['name']) throw new RuntimeException('The database already contains tables. To erase them type the database name in the confirmation box, or choose "Use existing data".');
             $say('Erased ' . I::dropAll($work) . ' existing tables');
@@ -348,7 +348,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') === 'install') {
 
 // ----- result page -----
 if ($result) {
-    $b = '<h1>Installation complete</h1><p class="sub">SAIP ' . e(I::version()) . ' is ready.</p><div class="card"><h2>What was done</h2><ul class="log">';
+    $b = '<h1>Installation complete</h1><p class="sub">Argus ' . e(I::version()) . ' is ready.</p><div class="card"><h2>What was done</h2><ul class="log">';
     foreach ($result['log'] as $l) $b .= '<li><span class="ok">&#10003;</span> ' . e($l) . '</li>';
     $b .= '</ul></div>';
     if ($result['enrollment']) {
@@ -356,21 +356,21 @@ if ($result) {
 <p class="hint">Copy it now. Workstations use it to register; only its hash is stored. You can create a new one anytime under Collectors &amp; Monitoring.</p></div>';
     }
     $b .= '<div class="card"><h2>Next steps</h2><ol>
-<li><a class="btn" href="' . e($result['site']) . '/login">Open SAIP and sign in</a></li>
+<li><a class="btn" href="' . e($result['site']) . '/login">Open Argus and sign in</a></li>
 <li>Collectors &amp; Monitoring &rarr; <b>Download collector package</b> and install it on a pilot workstation (Getting Started explains each step).</li>';
     if (str_starts_with($result['site'], 'http://') && $result['env'] === 'production') $b .= '<li><span class="warn">Your address is plain http.</span> Put a TLS certificate on this site before real use; collectors send keys and data.</li>';
     $b .= '<li>Back up <code>config/app.key</code> and <code>config/config.php</code> somewhere safe, separately from database backups.</li>
 <li>Schedule the nightly purge, integration dispatcher and database backup (see <code>AdminGuide-README.md</code>).</li>';
     if (!$result['deleted']) $b .= '<li>Optionally delete <code>install.php</code>; keep it if you want the web upgrade page for future versions.</li>';
     $b .= '</ol></div>';
-    layout('SAIP installed', $b);
+    layout('Argus installed', $b);
     exit;
 }
 
 // ----- wizard form -----
 $site = $v('site_url', I::siteUrl());
 $req = I::requirements();
-$b = '<h1>SAIP setup</h1><p class="sub">Shadow AI Platform ' . e(I::version()) . ' &middot; this wizard installs the database, configuration and first administrator.</p>';
+$b = '<h1>Argus setup</h1><p class="sub"><i>See everything. Miss nothing.</i></p><p class="sub">Argus ' . e(I::version()) . ' &middot; this wizard installs the database, configuration and first administrator.</p>';
 if ($error) {
     $b .= '<div class="msg bad"><b>Installation stopped.</b> ' . e($error) . '</div>';
     if (!empty($failedLog)) { $b .= '<div class="card"><ul class="log">'; foreach ($failedLog as $l) $b .= '<li>' . e($l) . '</li>'; $b .= '</ul><p class="hint">You can correct the settings below and run it again; completed steps are safe to repeat.</p></div>'; }
@@ -382,8 +382,8 @@ $b .= '</table>' . ($reqOk ? '' : '<div class="msg bad">Fix the items marked MIS
 if ($reqOk) {
     $chk = static fn (string $name, string $val, string $def = '') => ((($_SERVER['REQUEST_METHOD'] === 'POST' ? post($name) : $def) === $val) ? ' checked' : '');
     $b .= '<form method="post" autocomplete="off" id="f"><input type="hidden" name="csrf" value="' . e($csrf) . '"><input type="hidden" name="action" value="install">
-<div class="card"><h2>2. Site</h2><label>Address people will use to open SAIP</label><input type="text" name="site_url" value="' . e($site) . '" required>
-<p class="hint">Include the folder if SAIP is not at the site root, for example <code>https://saip.example.com</code> or <code>https://server/saip</code>. Used for collector download links and Google sign-in.</p>
+<div class="card"><h2>2. Site</h2><label>Address people will use to open Argus</label><input type="text" name="site_url" value="' . e($site) . '" required>
+<p class="hint">Include the folder if Argus is not at the site root, for example <code>https://saip.example.com</code> or <code>https://server/saip</code>. Used for collector download links and Google sign-in.</p>
 <div class="row"><div><label>Environment</label><select name="env"><option value="production"' . ($v('env', 'production') === 'production' ? ' selected' : '') . '>Production</option><option value="development"' . ($v('env') === 'development' ? ' selected' : '') . '>Development / test</option></select></div>
 <div><label>Trusted proxy IPs (optional)</label><input type="text" name="proxies" value="' . e($v('proxies')) . '" placeholder="only if behind a load balancer, e.g. 10.0.0.5"></div></div></div>
 
@@ -401,7 +401,7 @@ if ($reqOk) {
 <div class="card"><h2>4. Data</h2>
 <label class="opt"><input type="radio" name="data_mode" value="fresh"' . $chk('data_mode', 'fresh', 'fresh') . '><span><b>Fresh install</b>Empty system with the AI service catalogue, ISO 42001 controls and default policies. Nothing else.</span></label>
 <label class="opt"><input type="radio" name="data_mode" value="demo"' . $chk('data_mode', 'demo') . '><span><b>Fresh install with demo data</b>Adds sample workstations, 30 days of events, discovered domains and requests so you can explore. Remove later with <code>tools/cleandemo.php</code>. Not for production.</span></label>
-<label class="opt"><input type="radio" name="data_mode" value="migrate"' . $chk('data_mode', 'migrate') . '><span><b>Use existing data (upgrade / migrate)</b>The database already holds an earlier SAIP install. Nothing is deleted; the structure is brought up to this version. Back it up first.</span></label>
+<label class="opt"><input type="radio" name="data_mode" value="migrate"' . $chk('data_mode', 'migrate') . '><span><b>Use existing data (upgrade / migrate)</b>The database already holds an earlier Argus install. Nothing is deleted; the structure is brought up to this version. Back it up first.</span></label>
 <div id="d_registry"><label class="opt"><input type="checkbox" name="registry" value="1"' . ($_SERVER['REQUEST_METHOD'] === 'POST' ? (post('registry') === '1' ? ' checked' : '') : ' checked') . '><span><b>Load the AI registry</b>Top-100 AI services with FQDN, registrar and purpose, plus about 54 other well-known AI services.</span></label></div>
 <div id="d_wipe" class="hide"><div class="msg warn">This database already contains tables. A fresh install erases them. To confirm, type the database name: <input type="text" name="wipe" style="max-width:220px" placeholder="database name"></div></div></div>
 
@@ -412,7 +412,7 @@ if ($reqOk) {
 <div class="row"><div><label>Password (12+ characters)</label><input type="password" name="a_pass"></div><div><label>Repeat password</label><input type="password" name="a_pass2"></div></div></div>
 
 <div class="card"><label class="opt"><input type="checkbox" name="delete_self" value="1"><span><b>Delete install.php when finished</b>You lose the web upgrade page; upgrades can still be run with <code>php tools/migrate.php</code>.</span></label>
-<p><button type="submit" id="go">Install SAIP</button></p></div></form>
+<p><button type="submit" id="go">Install Argus</button></p></div></form>
 <script nonce="' . $cspNonce . '">
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)], f=$("#f");
 function sync(){
@@ -431,8 +431,8 @@ $("#test").onclick=async()=>{
     r.textContent=j.message; r.className=j.ok?"ok":"bad"; window.__found=j.inspect||null; const box=$("#found");
     if(j.ok&&j.inspect&&j.inspect.tables>0){
       const i=j.inspect; box.classList.remove("hide");
-      if(i.saip){ box.innerHTML="<div class=\"msg warn\"><b>Existing SAIP data found:</b> "+i.companies+" company(ies), "+i.users+" user(s), "+i.events+" event(s); "+i.pending.length+" database update(s) pending. Choose <b>Use existing data</b> in step 4 to keep it and upgrade.</div>"; if(f.data_mode.value==="fresh") f.data_mode.value="migrate"; }
-      else box.innerHTML="<div class=\"msg warn\">This database contains "+i.tables+" table(s) that are not SAIP data. Choosing a fresh install will erase them.</div>";
+      if(i.saip){ box.innerHTML="<div class=\"msg warn\"><b>Existing Argus data found:</b> "+i.companies+" company(ies), "+i.users+" user(s), "+i.events+" event(s); "+i.pending.length+" database update(s) pending. Choose <b>Use existing data</b> in step 4 to keep it and upgrade.</div>"; if(f.data_mode.value==="fresh") f.data_mode.value="migrate"; }
+      else box.innerHTML="<div class=\"msg warn\">This database contains "+i.tables+" table(s) that are not Argus data. Choosing a fresh install will erase them.</div>";
     } else box.classList.add("hide");
     sync();
   }catch(e){r.textContent="Test failed: "+e; r.className="bad";}
@@ -440,4 +440,4 @@ $("#test").onclick=async()=>{
 f.addEventListener("submit",()=>{const b=$("#go"); b.disabled=true; b.textContent="Installing... please wait";});
 </script>';
 }
-layout('SAIP setup', $b);
+layout('Argus setup', $b);

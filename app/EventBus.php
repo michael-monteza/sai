@@ -11,6 +11,9 @@ final class EventBus
         'audit.event' => 'Audit log entries (sign-ins, changes, exports, access denials)',
         'shadow_ai.detected' => 'An unsanctioned or under-review AI service is seen on a workstation for the first time',
         'discovery.new_domain' => 'A new AI-like hostname appears in Domain Discovery',
+        'lifecycle.expiring' => 'A warranty, device end-of-life or OS / software end-of-support reached a new stage (30 / 90 / 180 days, or ended)',
+        'contract.renewal' => 'A contract reached its renewal notice date, ends within 30 days, or ended without being renewed',
+        'monitor.alert' => 'A health rule opened a new alert (silent device, low disk space, full subnet, failed scans)',
         'usage.event' => 'Every observed AI usage event from collectors (high volume)',
     ];
     private static array $on = [];
@@ -28,7 +31,7 @@ final class EventBus
         try {
             Db::run('INSERT INTO event_outbox (tenant_id, type, payload) VALUES (?,?,?)', [$tenantId, $type, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)]);
         } catch (\Throwable $e) {
-            error_log('[SAIP] outbox insert failed: ' . $e->getMessage());   // never break the request that produced the event
+            error_log('[Argus] outbox insert failed: ' . $e->getMessage());   // never break the request that produced the event
         }
     }
 }

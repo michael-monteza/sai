@@ -1,0 +1,10 @@
+DROP TABLE IF EXISTS asset_inventory_items;
+DROP TABLE IF EXISTS asset_patches;
+DROP TABLE IF EXISTS asset_software;
+DROP TABLE IF EXISTS asset_hardware;
+ALTER TABLE assets DROP COLUMN IF EXISTS cost;
+ALTER TABLE assets DROP COLUMN IF EXISTS vendor;
+ALTER TABLE assets DROP COLUMN IF EXISTS warranty_expiry;
+ALTER TABLE assets DROP COLUMN IF EXISTS purchase_date;
+ALTER TABLE assets DROP COLUMN IF EXISTS model;
+ALTER TABLE assets DROP COLUMN IF EXISTS manufacturer;

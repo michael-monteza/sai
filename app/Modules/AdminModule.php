@@ -30,6 +30,12 @@ final class AdminModule extends Controller
         $g->post('/tenants', [self::class, 'tenantCreate'])->add(new Need('tenants.write'));
         $g->post('/tenants/delete', [self::class, 'tenantDelete'])->add(new Need('tenants.delete'));
         $g->post('/tenants/{id:\d+}', [self::class, 'tenantUpdate'])->add(new Need('tenants.write'));
+        $g->get('/tenants/{id:\d+}/modules', [self::class, 'tenantModules'])->add(new Need('tenants.read'));
+        $g->post('/tenants/{id:\d+}/modules', [self::class, 'tenantModulesSave'])->add(new Need('tenants.write'));
+        $g->get('/tenants/{id:\d+}/licence', [self::class, 'tenantLicence'])->add(new Need('tenants.read'));
+        $g->post('/tenants/{id:\d+}/licence', [self::class, 'tenantLicenceInstall'])->add(new Need('tenants.write'));
+        $g->post('/tenants/{id:\d+}/licence/remove', [self::class, 'tenantLicenceRemove'])->add(new Need('tenants.write'));
+        $g->get('/modules/matrix', [self::class, 'moduleMatrix'])->add(new Need('users.read'));
 
         $g->get('/audit', [self::class, 'audit'])->add(new Need('audit.read'));
         $g->get('/export/audit', [self::class, 'auditExport'])->add(new Need('audit.read'));
@@ -43,7 +49,7 @@ final class AdminModule extends Controller
         try { $tenant = Db::one('SELECT id, name, slug FROM tenants WHERE id = ?', [Auth::tenantId($u)]); } catch (ApiException) {}
         return $this->json($res, [
             'user' => ['id' => (int)$u['id'], 'username' => $u['username'], 'display_name' => $u['display_name'], 'email' => $u['email'], 'role' => $u['role'], 'role_label' => Rbac::roles()[$u['role']]['label']],
-            'permissions' => Rbac::granted($u['role']),
+            'permissions' => \Saip\Licensing::filter($u, Rbac::granted($u['role'])),
             'tenant' => $tenant,
             'tenants' => $u['role'] === 'super_admin' ? Db::all("SELECT id, name, slug FROM tenants WHERE status = 'active' ORDER BY name") : [],
             'csrf' => Auth::csrf(),
@@ -237,6 +243,67 @@ final class AdminModule extends Controller
     }
 
     /** POST tenants/delete {ids:[id], confirm: "<slug>", preview?}: removes a company and everything it owns (audit history is kept). */
+    public function tenantModules(Request $req, Response $res, array $a): Response
+    {
+        if (!Db::val('SELECT 1 FROM tenants WHERE id = ?', [(int)$a['id']])) throw new ApiException(404, 'not_found', 'Unknown company.');
+        return $this->json($res, ['modules' => \Saip\Licensing::list((int)$a['id'])]);
+    }
+
+    public function tenantModulesSave(Request $req, Response $res, array $a): Response
+    {
+        $id = (int)$a['id']; $t = Db::one('SELECT id, name FROM tenants WHERE id = ?', [$id]);
+        if (!$t) throw new ApiException(404, 'not_found', 'Unknown company.');
+        $b = $this->body($req); $before = \Saip\Licensing::list($id);
+        foreach ((array)($b['modules'] ?? []) as $m) {
+            if (!is_array($m) || !isset($m['module'])) continue;
+            \Saip\Licensing::set($id, (string)$m['module'], !empty($m['enabled']), isset($m['expires_at']) ? (string)$m['expires_at'] : null, $this->actor($req));
+        }
+        $after = \Saip\Licensing::list($id);
+        $pick = static fn (array $l) => array_map(static fn ($x) => $x['module'] . ':' . ($x['enabled'] ? 'on' : 'off') . ($x['expires_at'] ? '@' . substr($x['expires_at'], 0, 10) : ''), $l);
+        Audit::log($this->actor($req), 'tenant_modules_updated', $t['name'], null, $id, ['modules' => $pick($before)], ['modules' => $pick($after)]);
+        return $this->json($res, ['modules' => $after]);
+    }
+
+    public function tenantLicence(Request $req, Response $res, array $a): Response
+    {
+        if (!Db::val('SELECT 1 FROM tenants WHERE id = ?', [(int)$a['id']])) throw new ApiException(404, 'not_found', 'Unknown company.');
+        return $this->json($res, ['licence' => \Saip\Licence::status((int)$a['id'])]);
+    }
+
+    /** POST tenants/{id}/licence {licence: "<file text>"}: verifies the signature and installs it for that company. */
+    public function tenantLicenceInstall(Request $req, Response $res, array $a): Response
+    {
+        $id = (int)$a['id']; $t = Db::one('SELECT id, name FROM tenants WHERE id = ?', [$id]) ?? throw new ApiException(404, 'not_found', 'Unknown company.');
+        $file = trim((string)($this->body($req)['licence'] ?? ''));
+        if ($file === '' || strlen($file) > 20000) throw new ApiException(422, 'validation_failed', 'Paste the licence file.', ['licence' => 'required']);
+        $p = \Saip\Licence::install($id, $file, $this->actor($req));
+        Audit::log($this->actor($req), 'tenant_licence_installed', $t['name'], ['licence_id' => $p['licence_id'], 'modules' => $p['modules'], 'asset_limit' => $p['asset_limit'], 'expires_at' => $p['expires_at']], $id);
+        return $this->json($res, ['licence' => \Saip\Licence::status($id)], 201);
+    }
+
+    public function tenantLicenceRemove(Request $req, Response $res, array $a): Response
+    {
+        $id = (int)$a['id']; $t = Db::one('SELECT id, name FROM tenants WHERE id = ?', [$id]) ?? throw new ApiException(404, 'not_found', 'Unknown company.');
+        \Saip\Licence::remove($id);
+        Audit::log($this->actor($req), 'tenant_licence_removed', $t['name'], [], $id);
+        return $this->json($res, ['licence' => \Saip\Licence::status($id)]);
+    }
+
+    /** Read-only matrix: which roles hold which module (by permission area), for the current company's licence. */
+    public function moduleMatrix(Request $req, Response $res): Response
+    {
+        $st = \Saip\Licensing::state($this->tid($req)); $rows = [];
+        foreach (\Saip\Licensing::modules() as $k => $m) {
+            $perms = [];
+            foreach (Rbac::roles() as $rk => $r) {
+                $n = 0; foreach (Rbac::granted($rk) as $p) if (in_array($k, \Saip\Licensing::modulesFor($p), true)) $n++;
+                $perms[$rk] = $n;
+            }
+            $rows[] = ['module' => $k, 'label' => $m['label'], 'licensed' => $st[$k], 'roles' => $perms];
+        }
+        return $this->json($res, ['matrix' => $rows, 'roles' => array_map(static fn ($k) => ['role' => $k, 'label' => Rbac::roles()[$k]['label']], array_keys(Rbac::roles()))]);
+    }
+
     public function tenantDelete(Request $req, Response $res): Response
     {
         $b = $this->body($req); $ids = $this->ids($b, 1);
@@ -255,7 +322,7 @@ final class AdminModule extends Controller
             Db::run('DELETE FROM collectors WHERE tenant_id = ?', [$id]);          // heartbeats + connection events cascade
             Db::run('DELETE FROM ai_services WHERE tenant_id = ?', [$id]);         // domains cascade
             Db::run('DELETE FROM discovered_domain_hosts WHERE discovered_id IN (SELECT id FROM discovered_domains WHERE tenant_id = ?)', [$id]);
-            foreach (['assets', 'discovered_domains', 'access_requests', 'policies', 'iso_controls', 'employee_inventory', 'settings', 'admin_users'] as $tb) Db::run("DELETE FROM $tb WHERE tenant_id = ?", [$id]);
+            foreach (['lifecycle_documents', 'asset_import_batches', 'assets', 'discovered_domains', 'access_requests', 'policies', 'iso_controls', 'employee_inventory', 'settings', 'admin_users'] as $tb) Db::run("DELETE FROM $tb WHERE tenant_id = ?", [$id]);
             Db::run('DELETE FROM tenants WHERE id = ?', [$id]);
             $pdo->commit();
         } catch (\Throwable $e) { $pdo->rollBack(); throw $e; }

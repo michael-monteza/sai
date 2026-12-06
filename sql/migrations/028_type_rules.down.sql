@@ -1,0 +1,3 @@
+DROP TABLE IF EXISTS asset_type_rules;
+ALTER TABLE assets DROP COLUMN IF EXISTS type_rule;
+ALTER TABLE assets DROP COLUMN IF EXISTS type_source;

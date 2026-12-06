@@ -42,6 +42,12 @@ final class GovernanceModule extends Controller
         if (!$partial || array_key_exists('name', $b)) $f['name'] = $this->str($b, 'name', 150, true);
         if (!$partial || array_key_exists('policy_type', $b)) $f['policy_type'] = $this->str($b, 'policy_type', 60) ?? 'General';
         if (!$partial || array_key_exists('description', $b)) $f['description'] = $this->str($b, 'description', 500);
+        if (!$partial || array_key_exists('document_url', $b)) {
+            $u = $this->str($b, 'document_url', 500);
+            // Only web links: a javascript:, data: or file: link would run or leak when someone clicks it.
+            if ($u !== null && (!preg_match('#^https?://[^\s]+$#i', $u) || !filter_var($u, FILTER_VALIDATE_URL))) throw new ApiException(422, 'validation_failed', 'The document link must be a full http:// or https:// address.', ['document_url' => 'invalid']);
+            $f['document_url'] = $u;
+        }
         if (!$partial || array_key_exists('status', $b)) {
             if (!in_array($b['status'] ?? 'Draft', self::POLICY_STATUS, true)) throw new ApiException(422, 'validation_failed', 'Invalid status.', ['status' => 'invalid']);
             $f['status'] = $b['status'] ?? 'Draft';
@@ -53,7 +59,7 @@ final class GovernanceModule extends Controller
     {
         $t = $this->tid($req); $f = $this->policyFields($this->body($req));
         if (Db::val('SELECT 1 FROM policies WHERE tenant_id = ? AND name = ?', [$t, $f['name']])) throw new ApiException(409, 'duplicate', 'A policy with this name exists.');
-        Db::run('INSERT INTO policies (tenant_id, name, policy_type, status, description) VALUES (?,?,?,?,?)', [$t, $f['name'], $f['policy_type'], $f['status'], $f['description']]);
+        Db::run('INSERT INTO policies (tenant_id, name, policy_type, status, description, document_url) VALUES (?,?,?,?,?,?)', [$t, $f['name'], $f['policy_type'], $f['status'], $f['description'], $f['document_url']]);
         $id = Db::insertId();
         Audit::log($this->actor($req), 'policy_created', $f['name'], null, $t, null, $f);
         return $this->json($res, ['id' => $id], 201);

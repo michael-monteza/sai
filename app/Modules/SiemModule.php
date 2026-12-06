@@ -23,7 +23,7 @@ final class SiemModule extends Controller implements MiddlewareInterface
     {
         $h = $req->getHeaderLine('Authorization');
         $tok = preg_match('/^Bearer\s+(saip_siem_[a-f0-9]{48})$/', $h, $m) ? $m[1] : null;
-        $row = $tok ? Db::one('SELECT id, tenant_id FROM api_tokens WHERE token_hash = ? AND revoked = 0', [hash('sha256', $tok)]) : null;
+        $row = $tok ? Db::one('SELECT id, tenant_id FROM api_tokens WHERE token_hash = ? AND revoked = 0 AND scope = ?', [hash('sha256', $tok), 'siem.read']) : null;
         if (!$row) {
             RateLimiter::hit('authfail:' . $req->getAttribute('client_ip'), (int)Config::get('limits.rate_auth_fail_ip', 30));
             throw new ApiException(401, 'unauthorized', 'A valid API token is required.');

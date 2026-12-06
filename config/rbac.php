@@ -7,13 +7,13 @@ return [
         'super_admin' => ['label' => 'Platform administrator', 'rank' => 4, 'permissions' => ['*']],
         'it_admin'    => ['label' => 'IT administrator', 'rank' => 3, 'permissions' => [
             'dashboard.read', 'inventory.*', 'registry.*', 'discovery.*', 'workstations.*', 'assets.*', 'collectors.*', 'monitoring.write', 'retention.write',
-            'governance.*', 'iso.*', 'adoption.*', 'reports.read', 'audit.read', 'users.*', 'integrations.*']],
+            'governance.*', 'iso.*', 'adoption.*', 'security.*', 'reports.*', 'audit.read', 'users.*', 'integrations.*', 'services.*']],
         'auditor'     => ['label' => 'Auditor (read-only + audit)', 'rank' => 2, 'permissions' => [
             'dashboard.read', 'inventory.read', 'registry.read', 'discovery.read', 'workstations.read', 'assets.read', 'collectors.read', 'governance.read',
-            'iso.read', 'adoption.read', 'reports.read', 'audit.read']],
+            'iso.read', 'adoption.read', 'reports.read', 'audit.read', 'services.read', 'security.read']],
         'viewer'      => ['label' => 'Management viewer', 'rank' => 1, 'permissions' => [
             'dashboard.read', 'inventory.read', 'registry.read', 'discovery.read', 'workstations.read', 'assets.read', 'collectors.read', 'governance.read',
-            'iso.read', 'adoption.read', 'reports.read']],
+            'iso.read', 'adoption.read', 'reports.read', 'services.read']],
     ],
     'password_min_length' => 12,
     'max_failed_logins' => 5,

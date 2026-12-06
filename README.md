@@ -1,8 +1,10 @@
-# SAIP: Shadow AI Platform
+# Argus
+
+*See everything. Miss nothing.*
 
 Find out which AI services your people really use, decide which are approved, and keep the evidence for ISO/IEC 42001.
 
-SAIP is a multi-company web console (PHP / MariaDB) plus a small Windows collector. The collector reads **Sysmon DNS events** on workstations, keeps only hostnames that match your AI registry, and sends them to the console. The console turns that into an AI inventory, shadow-AI alerts, risk scores, department adoption, reports and an audit trail.
+Argus is a multi-company web console (PHP / MariaDB) plus a small Windows collector. The collector reads **Sysmon DNS events** on workstations, keeps only hostnames that match your AI registry, and sends them to the console. The console turns that into an AI inventory, shadow-AI alerts, risk scores, department adoption, reports and an audit trail.
 
 > It shows *who looked up which AI service and when*. It does not read page content, prompts, passwords or Windows user names, and it does not block anything.
 
@@ -18,7 +20,15 @@ More documentation: **[AdminGuide-README.md](AdminGuide-README.md)** (production
 - **Multi-company**: every customer (tenant) has its own registry, workstations, events, users and enrollment key.
 - **AI inventory and registry**: services and DNS names with registrar, purpose, category, data class and risk; ships with the Top-100 AI services and about 54 well-known ones. Inventory shows what was *detected* or added by hand; the full registry is managed separately.
 - **Discovery**: unknown AI-looking domains seen on workstations, ready to classify or exclude.
-- **Assets & Workstations**: one register of every device (Managed or Discovered), with observed AI activity for devices that have an agent. See [Asset register](#asset-register).
+- **Assets & Workstations**: one register of every device (Managed, Discovered or Ignored), with observed AI activity for devices that have an agent, a Review Queue for possible duplicates, and scan-coverage figures on the dashboard. See [Asset register](#asset-register).
+- **Import Assets**: bring devices in from a `.csv` or `.xlsx` file with a preview, and undo a whole import.
+- **Lifecycle Documents**: numbered allocation, transfer, return, turnover, pull-out and disposal forms with a PDF; each one updates the asset's lifecycle status.
+- **Hardware & software inventory**: per-device hardware, installed software, updates and security posture, from the collector (daily) or scan files; an *Installed software* report.
+- **Asset record page**: each device opens on its own page (`#asset/{id}`) with tabs for details (owner, classification, warranty, asset tag), lifecycle, contracts and financial, hardware and software, security, services, certificates, ports and connections, dependencies, relationships, links and history.
+- **Suppliers & Contracts**: suppliers, warranty/support/lease/licence contracts linked to assets, and calculated book value (financial figures need `assets.financial.read`).
+- **Scans and dependencies**: collector 2.3.0 and `Scan-Inventory.ps1` share one scan module (services, certificates, listening ports, summarised connections); Argus builds a dependency map and an impact check from what it observes. Optional local-account scanning is off by default and restricted.
+- **Network Discovery**: an optional agent script finds devices that have no collector, only inside address ranges an administrator approved and recorded.
+- **Pages, not pop-ups**: records, forms and viewers open as pages with a Back link; windows are kept for confirming a deletion and for "Discard changes?".
 - **Workstations and events**: per-computer history, per-service workstation lists, searchable, filterable, server-paged event log, local-time display.
 - **Governance**: sanction / review / block decisions, policies, access-request queue, ISO 42001 control assessment and score.
 - **Reports and exports**: sanctioned vs unsanctioned trend, department adoption, coverage; CSV and XLSX.
@@ -34,7 +44,7 @@ More documentation: **[AdminGuide-README.md](AdminGuide-README.md)** (production
  │ Sysmon  (DNS event ID 22)    │                  │ /api/v1/events/ingest         │
  │   ↓                          │  ───────────────▶│ match against registry        │
  │ Collect-AiUsage.ps1 (5 min)  │                  │ inventory · risk · reports    │
- │  · downloads rules from SAIP │ ◀─────────────── │ Console (Slim 4 + Bootstrap)  │
+ │  · downloads rules from Argus │ ◀─────────────── │ Console (Slim 4 + Bootstrap)  │
  │  · caches + spools offline   │   rules/config   │ SIEM · webhooks · audit       │
  └──────────────────────────────┘                  └───────────────────────────────┘
 ```
@@ -107,8 +117,8 @@ Choose *Fresh install with demo data* in the wizard, or run `php tools/loaddemod
 2. **AI Services & DNS Registry / Inventory**: review the loaded services and **Sanction** the tools your company allows. Anything detected and not sanctioned is reported as *Shadow*.
 3. **Collectors & Monitoring** → **New enrollment key** (if you need another) and **Download collector package**.
 4. Install the collector on a pilot workstation (next section), then **Authorize** it in Collectors & Monitoring.
-5. Review the devices in **Assets & Workstations** and map them to departments; work through **ISO 42001 Readiness**.
-6. Optional: Google sign-in (Administration → Authentication), SIEM/webhooks (Operations), retention (Settings).
+5. Open **Assets & Workstations**: *Adopt* the devices you manage (or *Link* them in the **Asset Review Queue** when they match a device you already know), *Ignore* the ones you do not, and map devices to departments. Optionally bring in your existing device list with **Import Assets**. Then work through **ISO 42001 Readiness**.
+6. Optional: Google sign-in (Administration → Authentication), SIEM/webhooks (Integrations), retention (Settings).
 
 ---
 
@@ -193,7 +203,7 @@ Then authorize the PC again in **Collectors & Monitoring**. If the log says `Inv
 
 | Symptom | Fix |
 |---|---|
-| Nothing appears in SAIP | PC still *Pending*: authorize it. Check `serverUrl` is not the placeholder or `localhost`; firewall; `C:\ProgramData\SaipCollector\collector-error.log` |
+| Nothing appears in Argus | PC still *Pending*: authorize it. Check `serverUrl` is not the placeholder or `localhost`; firewall; `C:\ProgramData\SaipCollector\collector-error.log` |
 | "ServerUrl is not set" | pass `-ServerUrl` or edit `collector.config.json` in the folder you run from |
 | Sysmon error 32 / file in use | restart Windows and run the installer again (it self-repairs) |
 | Browser lookups missing | restart the browser; check `edge://policy` / `chrome://policy` are not overridden by another tool |
@@ -202,15 +212,48 @@ Then authorize the PC again in **Collectors & Monitoring**. If the log says `Inv
 
 ---
 
+### What the collector also reports (version 2.2.0)
+
+Besides AI-related DNS events, collector 2.2.0 sends the device's BIOS serial number and machine GUID with every heartbeat, and a hardware and software snapshot once a day (installed software, updates, disks, network adapters, BitLocker, antivirus, firewall, listening ports). View it under **Assets & Workstations**, row menu **Hardware & software**. In `collector.config.json`: `collectDeviceIdentity`, `collectInventory`, `collectListeningPorts` (all default `true`) and `collectLocalAdmins` (default `false`). No Windows user names are collected. Collectors on older versions keep working and send neither.
+
+**Devices without the collector:** run `Scan-Inventory.ps1` (in the collector package) on the device. With `-ServerUrl <https://host/.../api/v1> -Token saip_inv_...` it uploads the scan directly (create an *Upload hardware & software scans only* token on the SIEM & Webhooks page); with `-OutFile name.json` it saves the scan so you can upload it under **Assets & Workstations > Upload scan file**. Optional switches: `-IncludeLocalAdmins`, `-SkipPorts`. The device must already exist as an asset (matched by serial number, machine GUID or host name).
+
+---
+
 ## Asset register
 
 **Assets & Workstations** replaces the former Workstations page and keeps all of its features (history, event log, department mapping, clear data, delete agent).
 
 - **One row per device.** A device that has an agent shows its AI activity for the last 30 days. A device without one shows "no agent": AI use on it is **not observed**.
-- **States.** A newly registered agent arrives as **Discovered**. Existing collectors became Discovered assets when version 2.1.0 was installed. (Adopting, linking and ignoring come in the next release.)
+- **States.** A newly registered agent arrives as **Discovered**, and so did every existing collector when version 2.1.0 was installed. An administrator then decides: **Adopt** it into **Managed** (your official register), **Ignore** it (hidden, kept, and recoverable from the Ignored tab), or **Link** it to an asset that is already recorded.
+- **Review Queue.** When a Discovered agent device looks like an asset already in the register, it appears under **Asset Review Queue**, matched by serial number, machine GUID, MAC address, then host name (weakest). Nothing is ever merged automatically: you choose *Same device, link them* or *Different device, keep separate*. Linking keeps the register entry's details, attaches the agent and its AI activity, and makes it Managed.
+- **Downloads.** *Downloads* (under Integrations) offers the collector, `Scan-Inventory.ps1`, `Discover-Network.ps1` and `Export-AdComputers.ps1` as zip files with no key. **Ready to connect** downloads (`integrations.write` plus the tool's own permission) also carry this server's address and a freshly created key, so nothing is typed on the device: the collector gets its enrollment key in `collector.config.json` (the key is also kept encrypted, migration 025, so it is reused, not replaced; a company with no stored copy gets a new one the first time), `Scan-Inventory.ps1` and `Discover-Network.ps1` read `saip.connection.json` (an inventory-upload or network-discovery token named "Download ... by user", revocable under SIEM & Webhooks). Each bundle has a `START-HERE.txt`, the response is never cached, and every download is audited without the key.
+- **Computers from Active Directory.** `collector/Export-AdComputers.ps1` reads computer accounts as the user running it (no service account) and writes a CSV for Import Assets: hostname, asset type (Server or Laptop, a guess), OS, location, optional department from the OU, and description. Disabled and long-unused (default 90 days) computers are skipped; the ManagedBy owner is never exported.
+- **Import Assets.** Administrators (`assets.import`) can bring in devices that have no agent from a `.csv` or `.xlsx` file (up to 5,000 rows, 5 MB; download the template from the page). Only `hostname` is required; common header names such as `serial`, `dept` or `email` are recognised. The file is checked first and shown as a preview (new, update, skip, error per row); nothing is saved until you confirm. Rules: a value already in the register is never overwritten (empty fields are filled, differences are reported); a device already found by an agent is left alone and shows in the Review Queue instead; ignored assets are skipped; the same host name with a different serial number is an error; cells starting with `=`, `@` or `+`/`-` followed by a letter are refused. Imported devices are Managed with source "imported". An import can be **undone** as a whole from the history: devices it added are removed (unless they have since received an agent) and fields it filled are restored (unless someone changed them afterwards). Procurement columns: `asset_tag` (must be unique in the company; an asset without one gets the next automatic tag), `supplier` (matched by name to an existing supplier; an unknown name is only a note and the text is kept as the vendor), `po_number`, `invoice_number` and `cost` (dropped for roles without `assets.financial.read`), and `contract_number` (links the asset to an existing contract; an unknown number is a note). Undo removes only the contract links that import created. The header `asset_tag` used to fill the employee reference: it now fills the asset tag. Employee name and email columns are dropped for roles without `assets.pii.read`; the cleaned file contents are erased from the database once the import is applied, undone or cancelled, and unconfirmed previews expire after a day.
+- **Coverage.** The Dashboard shows **asset scan coverage**: the share of Managed devices with an authorized agent (ignored assets are left out), how many are not scanned, and how many agents have been silent for 7+ days. The **Managed assets not scanned** report (Reports & Analytics, CSV/Excel) lists the devices behind that number, and ISO 42001 evidence includes the same figure.
+- **Lifecycle status and documents.** Every asset has a lifecycle status (In stock, Assigned, Transferred, Returned, Pull-out approved, Disposed, Retired). Administrators (`assets.lifecycle`) issue numbered documents under **Lifecycle Documents**, or from the register (select assets, *Issue lifecycle document*): allocation `ALC`, transfer `TRF`, return `RET`, turnover single `TVS` and offboarding `TVO` (all assets of one employee reference), pull-out `PLO` (with validity dates) and disposal `DIS` (reason, optional salvage value, final status Disposed or Retired). Numbers run per company, type and year (`ALC-2026-0001`). Issuing updates every asset on the document in one step (status, holder, location) and refuses invalid moves, for example allocating an asset that is already assigned, or using an asset that is still Discovered. A document is never edited; it can be cancelled with a reason (which does not undo the status change, issue a corrective document instead). Each document has a PDF, created on demand and never stored. Holder names and emails are only stored from, and shown to, roles with `assets.pii.read`; other roles see the employee reference. Disposed and Retired assets are left out of the scan-coverage figures. Migration 013 adds this.
+- **Hardware & software inventory.** Each asset can hold hardware details (manufacturer, model, CPU, memory, BIOS, OS build, TPM, Secure Boot), installed software, installed updates, disks, network adapters, BitLocker, antivirus, firewall profiles, listening ports and (optionally) local administrators, shown from the row action **Hardware & software**. Two sources feed it: **collector 2.2.0** sends one snapshot a day (switch off with `"collectInventory": false`; local administrator names are off unless `"collectLocalAdmins": true`; listening ports can be dropped with `"collectListeningPorts": false`), and **scan files** (.json, same layout: `system`, `software`, `patches`, `disks`, `network`, ...) uploaded from the asset or from Import Assets, matched by serial number, machine GUID, then host name (never to an ignored asset). Software that disappears is kept and marked removed. No Windows user names are stored (a `last_logged_user` field in a scan is ignored). Migration 014 adds this.
+- **Unattended scan upload.** Devices without a collector can post a scan: create an API token with *Upload hardware & software scans only* (SIEM & Webhooks page), then `POST /api/v1/inventory/upload` with `Authorization: Bearer saip_inv_...` and the JSON scan as the body. The token is stored as a hash, shown once, limited to this one call and to its own company, rate-limited, revocable, and each upload is audit-logged as `token:<name>`. SIEM tokens cannot upload and upload tokens cannot read events. Listening ports and local administrators are only returned to roles with `assets.security.read` (IT and platform administrators). Extra reports: *Lifecycle documents*, *Assets by lifecycle status*, *Installed software*.
+- **Import from the old Inventory app (one time).** Restore its dump into the same MariaDB server (`mysql -u root < serviceit_inventory.sql`), then run `php tools\import-inventory.php --tenant=ID --source-db=serviceit_inventory --dry-run` and, when the counts look right, again without `--dry-run`. It imports machines and IT assets as Managed assets with their holder, inventory and lifecycle documents (original numbers kept), reuses assets that already exist (same host name or serial number), skips documents that already exist, and refuses a second run unless `--force`. `--no-admins` leaves out local administrator lists. The old database is only read. It contains real employee data: run it for the right company only, and never commit the dump.
+- **Scanning rule.** AI use is only observed on devices with an approved agent. A device without one shows "no agent", meaning it is not scanned, not that it is clean. You can authorize a pending agent from its row.
 - **Identity.** Collector 2.1.0 also reports the BIOS **serial number** and Windows **machine GUID**, used to recognise the same device later. They are not user identities. Set `"collectDeviceIdentity": false` in `collector.config.json` to stop sending them. Older collectors keep working and simply report neither.
 - **Personal data.** Each asset can hold an employee reference, department, and optionally an employee **name and email**. Name and email are only shown to roles holding `assets.pii.read` (IT administrators and platform administrators; auditors and viewers never receive them). They are entered by an administrator, never collected from the PC, and the audit log records which fields changed but not the values. Windows usernames are still not collected.
+- **Upgrading to 2.2.0.** Migrations 011 to 025 only add columns and tables (existing collectors are turned into Discovered assets; nothing is deleted). Roll out the new collector package (2.2.0) to report serial number, machine GUID and the daily inventory snapshot; older collectors keep working. Sizing: imports are limited by PHP `upload_max_filesize` as well as the 5 MB cap.
 - **Rollback switch.** Set `'features' => ['assets' => false]` in `config/config.php` to show the old Workstations page again. The data is not changed.
+
+### Asset record, contracts, scans and dependencies (migrations 015 to 025)
+
+- **Asset record page.** Click a device to open `#asset/{id}`. Tabs are grouped: *Overview* (Details, Lifecycle), *Hardware & software*, *Security* (Scans, Services, Certificates, Ports & connections, Accounts), *Operations* (Contracts & Financial, Dependencies, Relationships), *AI*, *Records* (links, History). Tabs you may not see (financial, accounts, security) fall back to Details. Edit at `#asset/{id}/edit`.
+- **Details.** Asset tag (unique per company, auto-numbered, optional prefix), manufacturer, model, owner, cost centre, site and room, environment, use policy, sensitivity, risk, purchase, in-service and end-of-life dates, useful life, warranty (expiry is calculated from start and term). **Status, assigned user and location change only through a lifecycle document**, so every change is numbered and audited.
+- **Suppliers & Contracts.** Suppliers, contracts (warranty, support, maintenance, lease, software licence) with renewal notice and document link, linked to assets many-to-many. Financial fields (cost, PO, invoice, salvage, depreciation, GL code) need `assets.financial.read`; **book value is calculated**, not stored.
+- **Relationships and links.** Parent, child and depends-on relationships (manual or observed) and http(s) links with a label (invoice, PO, warranty certificate). No files are stored.
+- **Scans.** Categories: identity, hardware, software, security posture, network, services, certificates, ports, connections, accounts (opt-in). `collector.config.json` keys: `scanPreset` (default `Quick,Security`), `scanIntervalHours` (24), `collectConnections` (true), `connectionIntervalMinutes` (15), `collectAccounts` (**false**). `Scan-Inventory.ps1` accepts `-Scan Quick|Security|Full|<list>`, `-SampleMinutes`, `-IncludeAccounts` and `-DryRun`; add `-Verbose` for progress. A skipped check (for example BitLocker without elevation) is reported with its reason and is not a failure. Private keys, passwords and command lines are never read. **Scan now** on an asset asks the collector to scan at its next check-in.
+- **Dependencies.** Listening ports plus owning program become "service runs on device"; connections to another known device become "depends on"; connections to an AI service domain link to the AI register. Edges that stop appearing become stale, not deleted; anything ambiguous stays unmatched. The **impact check** answers "what is affected if this device is down or this certificate expires".
+- **Accounts.** Local accounts and administrators are collected only if `collectAccounts` or `-IncludeAccounts` is on, and shown only to roles with `assets.identity.read`. Get a data-protection review before enabling this on staff PCs.
+- **Managed vs Discovered** (migration 024). The *Managed vs Discovered* tab on the asset record shows, side by side, the **managed** (authorised) configuration and what the scanner **discovered**: memory, storage, processor, cores, network adapters (MAC), BIOS, OS and version, domain, antivirus, and whether disk encryption, TPM, Secure Boot and the firewall are on, plus a per-device **licensed software** list. Discovered values are read-only; they come only from the collector or an uploaded scan. Managed values change only through a form that requires a **change reference** and a **reason**; each change is stored in the baseline change log (old value, new value, who, when) and in the audit trail. After every scan the platform compares the two: each difference is a flagged **deviation** (severity high, medium or low), audited at once (so it also reaches SIEM and webhook integrations), shown as a red banner on the device, a *Managed state* column on the asset list and a *Needs attention* item on the dashboard. A deviation clears when the device matches again, or when an administrator uses **Accept discovered** (with a change reference) because the change was authorised. Fields left empty in the baseline are not compared; memory and storage allow a small tolerance. Expired licences are always flagged; with *Flag unlicensed software* on, any installed software not in the licensed list is flagged too (a product named `*` with a publisher covers everything from that publisher). Setting the baseline needs the `assets.baseline.write` permission (administrators); everyone with `assets.read` can see it.
+- **Network Discovery** (`assets.network.scan`). Administrators record an authorization and approve address ranges (with a probe-rate cap) under *Network Discovery*. From one designated host run `Discover-Network.ps1 -ServerUrl ... -Token saip_net_... [-DryRun]`. It uses ping, the neighbour table, reverse DNS, a short TCP port list and TLS certificate details, only inside approved ranges, and reports devices as **Discovered** assets with source *network*. It never logs in, sends payloads or reads banners.
+- **Dashboard and reports.** *Needs attention* gains warranties and contracts expiring in 90 days, certificates expiring in 30 days, risky ports, unexpected local administrators and failed or stale scans. New reports: warranty expiry, refresh forecast, certificate expiry, privileged services, exposed ports, scan problems.
+- **Not built yet.** Directory connectors (Entra ID, Active Directory, Google), per-category scan timeouts, a company currency and asset-tag-prefix screen.
 
 ## Upgrade
 
@@ -248,13 +291,27 @@ The suite covers ingest, RBAC, tenant isolation, CSRF, injection and audit behav
 | Symptom | Check |
 |---|---|
 | Redirected to `install.php` | not installed, or files newer than the database (upgrade page) |
-| `{"error":{"code":"server_error"...}}` | the request id is in the PHP/Apache error log (`[SAIP <id>]`) with the real cause |
+| `{"error":{"code":"server_error"...}}` | the request id is in the PHP/Apache error log (`[Argus <id>]`) with the real cause |
 | 404 on every page | `mod_rewrite` / `AllowOverride All`, correct sub-path |
 | Cannot sign in after enabling HTTPS | clear cookies (name becomes `__Host-saip_sid`); make sure PHP sees HTTPS behind a proxy (`trusted_proxies`) |
-| Google "state mismatch" | redirect URI in Google Cloud must match exactly; correct server clock; user's email exists in SAIP |
+| Google "state mismatch" | redirect URI in Google Cloud must match exactly; correct server clock; user's email exists in Argus |
 | `/auth/google` shows `server_error` | fixed in 2.0.0 (missing `Config` import in `GoogleAuth.php`); if you see it on an older copy, update the files. The real cause is always in the error log under the request id |
 | Google `redirect_uri_mismatch` | the redirect URI is `<base_url>/auth/google/callback`, using `base_url` from `config/config.php` (set by the installer) unless overridden in Administration → Authentication. Register exactly that URI in Google Cloud Console (scheme, host, port and path); if you later change the site address, update `base_url` and the Google console |
 | Secrets cannot be decrypted | `config/app.key` differs from the one used when they were saved |
+
+## Branding and theme
+
+The console and login page follow the **Service IT+ brand guidelines (2024)**, defined in [branding.md](branding.md). All colours and the font come from CSS custom properties at the top of `assets/app.css`:
+
+| Token | Value | Use |
+|---|---|---|
+| `--sit-blue` | `#2d307a` | sidebar, login background, buttons, links, headings, tab text |
+| `--sit-orange` | `#f16a21` | active menu item, tab underline, link hover, accents |
+| `--sit-grey` | `#979897` | neutral and chart series |
+| `--sit-gradient` | lavender `#b9b6dd` to blue to orange to amber `#f79021` | login mark and highlights |
+| `--font-primary` | Poppins, Arial fallback | all text |
+
+The logo is `assets/logo.png` (transparent PNG). It appears on the login page and, on a white plate, in the sidebar; the collapsed icon rail shows a small orange badge instead. Green and red status colours are kept on purpose because they mean OK and failed. To retheme, change the tokens only; do not hard-code colours elsewhere.
 
 ## Repository layout
 
@@ -263,7 +320,8 @@ index.php            front controller (Slim 4) and install/upgrade gate
 install.php          web installer and upgrader
 VERSION              release version (compared with config/installed.lock)
 app/                 Kernel, Modules/*Module.php, Middleware, Security, domain services, Installer
-assets/              console UI (grid, registry, reports, admin, integrations)
+assets/              console UI (grid, registry, reports, admin, integrations), app.css brand tokens, logo.png
+branding.md          Service IT+ brand and theme standard
 config/              config.example.php, rbac.php (instance files are git-ignored)
 collector/           Windows collector, Sysmon installer and configs, uninstaller
 sql/                 schema.sql, catalog_seed.sql, migrations/, AI service data
