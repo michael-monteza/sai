@@ -9,9 +9,18 @@ Argus is a multi-company web console (PHP / MariaDB) plus a small Windows collec
 > It shows *who looked up which AI service and when*. It does not read page content, prompts, passwords or Windows user names, and it does not block anything.
 
 ## Contents
-1. [Features](#features) 2. [How it works](#how-it-works) 3. [Requirements](#requirements) 4. [Install the server](#install-the-server) 5. [First steps in the console](#first-steps-in-the-console) 6. [Install the collector on workstations](#install-the-collector-on-workstations) 7. [Upgrade](#upgrade) 8. [Operations](#operations) 9. [Security](#security) 10. [Development and tests](#development-and-tests) 11. [Troubleshooting](#troubleshooting) 12. [Repository layout](#repository-layout)
+1. [Features](#features) 2. [How it works](#how-it-works) 3. [Requirements](#requirements) 4. [Install the server](#install-the-server) 5. [Configuration](#configuration-database-secrets-keys-and-sign-in) 5b. [First steps in the console](#first-steps-in-the-console) 6. [Install the collector on workstations](#install-the-collector-on-workstations) 7. [Upgrade](#upgrade) 8. [Operations](#operations) 9. [Security](#security) 10. [Development and tests](#development-and-tests) 11. [Troubleshooting](#troubleshooting) 12. [Repository layout](#repository-layout)
 
-More documentation: **[AdminGuide-README.md](AdminGuide-README.md)** (production go-live checklist, backups, scheduled jobs) and **[docs/REFERENCE.md](docs/REFERENCE.md)** (API, RBAC, SIEM/webhooks, Sysmon reference). The in-app **Getting Started** page repeats the collector steps.
+## Where the documentation is
+
+| You want | Open |
+|---|---|
+| **The user guide** (what Argus is, feature tour, quick start, collector install, day-to-day use) | The **in-app Getting Started page**: sign in, click the **?** (help) button at the bottom of the sidebar, or browse to `https://your-host/#guide`. It is built into the console (`assets/app.js`, function `guide()`), so it always matches the installed version. There is no separate HTML file to host. |
+| Production go-live checklist, backups, scheduled jobs, troubleshooting | [AdminGuide-README.md](AdminGuide-README.md) |
+| Build, deploy, upgrade and roll back | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
+| Step-by-step on an Ubuntu server that already runs other things | [docs/DEPLOYMENT-UBUNTU.md](docs/DEPLOYMENT-UBUNTU.md) |
+| API, roles and permissions, SIEM/webhooks, Sysmon reference | [docs/REFERENCE.md](docs/REFERENCE.md) |
+| Everything you must configure (database, secrets, keys, sign-in) | [Configuration](#configuration-database-secrets-keys-and-sign-in) below |
 
 ---
 
@@ -108,6 +117,143 @@ Enable `mod_rewrite` and `mod_headers` and allow overrides (`AllowOverride All`)
 ### Demo data
 
 Choose *Fresh install with demo data* in the wizard, or run `php tools/loaddemodata.php <slug>`. Remove it later with `php tools/cleandemo.php <slug> --demo-only --yes` (or without `--demo-only` to clear **all** events and workstations while keeping the AI services and registry). Never load demo data in production.
+
+---
+
+## Configuration: database, secrets, keys and sign-in
+
+The web installer does all of this for you. Use this section to understand what it wrote, to configure by hand (Option B), or to change something later. **Nothing in the list below is committed to the repository.** `config/config.php`, `config/app.key`, `config/installed.lock` and `config/initial-admin.txt` are in `.gitignore`.
+
+### What lives where
+
+| Item | Where it is stored | Who can read it |
+|---|---|---|
+| Database host, name, user, password | `config/config.php` (or environment variables, below) | Web server user only (mode 640) |
+| **Application key** (encrypts stored secrets) | `config/app.key`, or the `SAIP_APP_KEY` environment variable | Web server user only; back it up separately |
+| Google client secret, SIEM/webhook tokens, SNMP and vCenter passwords | Database, encrypted with the application key (libsodium) | Never shown again after saving |
+| Console user passwords | Database, Argon2id hashes | Nobody |
+| Collector enrollment key | Shown **once** at creation; only its hash is stored | Whoever created it |
+| API tokens (SIEM pull API) | Shown **once**; only the hash is stored | Whoever created it |
+| Licence **public** key | `config/licence-public.key` or `SAIP_LICENCE_PUBLIC_KEY` | Public by design |
+| Licence **private** key | Only on the machine that issues licences. **Never on a server and never in the repository** | The issuer |
+
+### 1. Database connection
+
+Create the database and a least-privilege account (the installer does this when you give it an administrator login):
+
+```sql
+CREATE DATABASE saip CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'saip_app'@'localhost' IDENTIFIED BY '<long random password>';
+GRANT SELECT, INSERT, UPDATE, DELETE ON saip.* TO 'saip_app'@'localhost';
+```
+```bash
+php tools/db-grants.php saip_app localhost     # narrows it: audit_logs becomes select+insert only, schema cannot be altered
+```
+
+Then set the connection in `config/config.php` (copy `config/config.example.php`):
+
+```php
+'db' => [
+    'host' => '127.0.0.1', 'port' => 3306, 'name' => 'saip',
+    'user' => 'saip_app', 'password' => '<the password>',
+    'ssl_ca' => null,      // path to the CA bundle when the database is on another host (TLS is verified)
+],
+```
+
+Or leave `config.php` free of secrets and set environment variables instead (Apache `SetEnv`, php-fpm `env[...]`, systemd, or Windows system variables):
+
+| Variable | Meaning |
+|---|---|
+| `SAIP_ENV` | `development` or `production` |
+| `SAIP_DB_HOST`, `SAIP_DB_PORT`, `SAIP_DB_NAME`, `SAIP_DB_USER`, `SAIP_DB_PASS` | Database connection |
+| `SAIP_DB_SSL_CA` | CA bundle for a TLS database connection |
+| `SAIP_APP_KEY` | Application key, base64 of 32 random bytes (otherwise `config/app.key` is used) |
+| `SAIP_LICENCE_PUBLIC_KEY` | Licence public key, instead of `config/licence-public.key` |
+| `SAIP_ALLOW_PRIVATE_WEBHOOKS` | `1` lets integrations call private addresses (leave unset in production) |
+
+Use the **administrator** database account only for `php tools/migrate.php` and upgrades. The web application runs as `saip_app`. Re-run `db-grants.php` after any upgrade that adds tables.
+
+### 2. Application key (secrets encryption)
+
+The installer creates `config/app.key` on first use (32 random bytes, base64). To create your own:
+
+```bash
+php -r "echo base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES)), PHP_EOL;"     # put the output in SAIP_APP_KEY, or in config/app.key
+```
+
+- **Back it up separately from database dumps.** A dump without the key cannot be decrypted, and a dump stored with the key gives an attacker everything.
+- If it is lost, stored secrets (Google client secret, SIEM/webhook tokens, SNMP and vCenter passwords) cannot be recovered and must be entered again.
+- If it leaks, change it, then re-enter every stored secret.
+- Restore a server with the **same** key.
+
+### 3. Main settings in `config/config.php`
+
+| Key | Production value | Notes |
+|---|---|---|
+| `env` | `production` | Labels the instance; set it to `production` on live servers (the go-live checklist checks it). Cookie security follows HTTPS, not this value |
+| `base_url` | `https://argus.example.com` | The address people use; written by the installer. Used for collector download links and the Google redirect URI |
+| `auto_authorize` | `false` | A new collector must be authorized by an administrator. `true` is for development only |
+| `integrations.allow_private` / `allow_http` | `false` / `false` | Blocks outbound calls to loopback and private addresses and to plain http |
+| `trusted_proxies` | `[]`, or your proxy IPs | `X-Forwarded-For` is trusted only from these addresses |
+| `limits` | defaults | Request size and rate limits for collector calls |
+| `collector_offline_after_minutes` | `15` | When a collector is shown as offline |
+
+The `enrollment_key` and `admin_api_key` entries in `config.example.php` are only development placeholders. Real enrollment keys are created in the console and stored hashed.
+
+### 4. Administrator account and user roles
+
+- The installer creates the first platform administrator (`super_admin`). By hand: `php tools/create-admin.php admin "<12+ character password>" super_admin`.
+- Delete `config/initial-admin.txt` after reading it.
+- Create **named** accounts under **User Management**. Roles: `super_admin` (all companies and settings), `it_admin` (full control of one company), `auditor` (reads everything including the audit log), `viewer` (dashboards and reports). Give each person the lowest role that works. Accounts lock after repeated failures.
+
+### 5. Google sign-in (optional)
+
+1. In Google Cloud Console create an **OAuth 2.0 Client ID** of type *Web application*.
+2. In Argus open **Authentication** (sidebar, needs the `settings.auth` permission). It shows the **Authorized redirect URI**; copy it. It is `<base_url>/auth/google/callback`.
+3. Paste that exact URI (scheme, host, port, path) into the Google client's *Authorized redirect URIs*.
+4. Back in Argus enter the **OAuth client ID** and **Client secret**, the **allowed email domains**, the **default role** and **default company** for new accounts, and save. Use the page's test button to check it.
+5. Each person's Argus account email must match their Google email. Keep a local `super_admin` password account as a break-glass login.
+
+Behind a reverse proxy, set the **Redirect URI override** on the same page. Google requires HTTPS. The client secret is stored encrypted and is never shown again.
+
+### 6. Collectors (workstation agents)
+
+1. **Collectors & Monitoring** > create an **enrollment key**. It is shown once.
+2. Download the collector package from the same page (it already carries your server address) or from **Downloads**. *Download, ready to connect* creates a fresh key inside the file; treat that file as a secret and delete it after use.
+3. On each workstation, as local Administrator:
+   ```powershell
+   Set-ExecutionPolicy -Scope Process Bypass
+   .\Install-Collector.ps1 -ServerUrl https://argus.example.com/api/v1 -EnrollmentKey <key>
+   ```
+4. Authorize the workstation in the console. Revoke or replace the key when the rollout ends, if you wish.
+
+The server address must be HTTPS in production, and the workstation must trust the certificate.
+
+### 7. SIEM, webhooks and API tokens (optional)
+
+- **SIEM & Webhooks**: add a destination (JSON, CEF, Splunk HEC or syslog), press *Test*, and read the delivery log. Webhook bodies are signed with an HMAC (`X-SAIP-Signature`); store the signing secret at the receiver. Tokens and secrets are encrypted at rest.
+- **API tokens** give read-only pull access. A token is shown once; revoke it under the same page.
+
+### 8. Scheduled jobs, retention and backups
+
+- Set the retention days in **Reports & Analytics** (events, discovery, heartbeats; `0` keeps forever). Schedule `php tools/purge.php` daily.
+- Schedule the other jobs listed under [Operations](#operations) and in [AdminGuide-README.md](AdminGuide-README.md) section 7.
+- Back up the database and `config/` (**with `app.key` stored apart from the dump**) and test a restore.
+
+### 9. Licence file (optional)
+
+Without a licence file a company uses only its module switches and has no asset limit. To restrict modules or asset counts, the licence issuer runs `php tools/licence-keygen.php <private key path>` once on **their own machine** (the private key never goes to a customer server), copies the resulting public key to `config/licence-public.key` (or sets `SAIP_LICENCE_PUBLIC_KEY`) on each server, and issues files with `php tools/licence-issue.php`. The platform administrator installs a file under Companies > Modules. Details in the Administrator Guide.
+
+### 10. Production checklist
+
+- [ ] HTTPS with a valid certificate; `env` is `production`; `auto_authorize` is `false`
+- [ ] The application runs as `saip_app`, not an administrator account
+- [ ] `config/config.php` and `config/app.key` are mode 640 and owned by the web user; both are backed up (key stored apart)
+- [ ] `install.php` deleted or restricted; `config/initial-admin.txt` deleted
+- [ ] `/config/config.php`, `/config/app.key`, `/app/Kernel.php`, `/tools/migrate.php` and `/README.md` return 403 or 404
+- [ ] Named users created with least privilege; a local break-glass `super_admin` kept
+- [ ] Scheduled jobs and backups running; one restore tested
+- [ ] Pilot collector enrolled, authorized and visible
 
 ---
 
