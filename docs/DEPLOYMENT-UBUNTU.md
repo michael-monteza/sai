@@ -300,10 +300,11 @@ For an internal-only server with no public name, use your organisation's certifi
 
 1. While the wizard is open, anyone who can reach the URL can run it. Limit it to your own address in the virtual host until you finish, for example inside `<Directory>`: `<Files install.php>` / `Require ip 203.0.113.10` / `</Files>`, then reload Apache.
 2. Browse to `https://argus.example.com/install.php`.
-3. Database step: host `localhost`, port `3306`, the `argus_admin` account, a database name that does **not** exist yet (`saip` by default; check with `sudo mariadb -e "SHOW DATABASES"`), and choose **create the database and a restricted application account**.
-4. Data step: **Fresh install**. Do not choose demo data in production.
-5. Enter the company name, administrator and password, and the base URL `https://argus.example.com`.
-6. Finish. The wizard writes `config/config.php` and `config/app.key`, applies migrations, creates the administrator and writes `config/installed.lock`.
+3. **Change the defaults on a shared server.** The wizard pre-fills database `saip` and application account `saip_app`. If another app on the server already uses those (an older install of this product, for example), leave them alone and type your own, such as database `argus` and account `argus_app`. Accepting the defaults can point Argus at the wrong database and leave the new one empty (symptom: `Table 'argus.admin_users' doesn't exist`). After the install, `grep -n "'name'\|'user'" config/config.php` must show your names.
+4. Database step: host `localhost`, port `3306`, the `argus_admin` account, a database name that does **not** exist yet (`saip` by default; check with `sudo mariadb -e "SHOW DATABASES"`), and choose **create the database and a restricted application account**.
+5. Data step: **Fresh install**. Do not choose demo data in production.
+6. Enter the company name, administrator and password, and the base URL `https://argus.example.com`.
+7. Finish. The wizard writes `config/config.php` and `config/app.key`, applies migrations, creates the administrator and writes `config/installed.lock`.
 
 Then lock down:
 
@@ -508,6 +509,14 @@ Restoring the dump is safer than `php tools/migrate.php down`, which reverts one
 | Collectors get 503 | The site is waiting for an upgrade (run the upgrade page). |
 | Collector cannot reach the server | Firewall, DNS name, certificate trusted by the PC, `serverUrl` in `C:\ProgramData\SaipCollector`. |
 | Integrations never deliver | Is `dispatch-integrations.php` in cron? `tail /var/log/argus-jobs.log`. |
+| Installer or sign-in says "Session expired" | Fixed in the current release (browsers sent `Origin: null` because of `Referrer-Policy: no-referrer`). On an older copy set `Referrer-Policy: same-origin` in `install.php`. Also check that `session.save_path` is writable by the PHP-FPM user and that another app on the same host is not using the same cookie names. |
+| `.htaccess` has no effect, no rewrites | `/var/www` is often `AllowOverride None`. Add a `<Directory>` block with `AllowOverride All` for the Argus folder only (for example in `conf-available/argus.conf`, then `a2enconf argus`). |
+| `php_value` lines in Apache config do nothing | PHP runs through PHP-FPM (`php8.2-fpm`), so Apache's `php_value` is ignored. Put per-site settings in a `.user.ini` in the Argus folder, or in the FPM pool file. |
+| `ERROR 1045 Access denied` for root | On Ubuntu root may need a password: use `mariadb -u root -p`, not `sudo mariadb`. A backup made with `2>/dev/null` and `sudo mysqldump` can be empty; check its size. |
+| `Table '...admin_users' doesn't exist` after install | The installer used a different database from the one you are looking at (defaults `saip`/`saip_app`). Check `config/config.php`, then reinstall with your own names (section 9, step 3). |
+| Collector: `ServerUrl uses plain http://` | `C:\Tools\SaipCollector\collector.config.json` is kept between installs. Run `.\Install-Collector.ps1 -ServerUrl https://…/api/v1 -EnrollmentKey <key>`; never use `-AllowInsecureHttp` outside a lab. |
+| Collector: HTTP 401 on heartbeat after install | An old `credential.dat` and `state.json` in `C:\ProgramData\SaipCollector` belong to another server. Delete both and run `Collect-AiUsage.ps1` once; the PC registers as pending, then authorize it. |
+| PC listed but no hardware or software details | Needs collector 2.2.0 built after the `//` comment fix (commit 323517e). Check `collector-error.log` for `'//' is not recognized`; update the installed `Collect-AiUsage.ps1`. |
 | Time looks wrong | `timedatectl` and NTP; times are stored in UTC and shown in the user's time zone. |
 
 ## 16. Removing Argus without affecting the rest of the server
