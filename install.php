@@ -17,7 +17,7 @@ $cspNonce = base64_encode(random_bytes(12));
 header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$cspNonce'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: no-referrer');
+header('Referrer-Policy: same-origin');   // not no-referrer: browsers then send "Origin: null" on the form post and the origin check below fails
 header('Cache-Control: no-store');
 
 $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
@@ -32,8 +32,9 @@ function post(string $k, string $d = ''): string { $v = $_POST[$k] ?? $d; return
 
 function sameOrigin(): bool
 {
-    $o = $_SERVER['HTTP_ORIGIN'] ?? ($_SERVER['HTTP_REFERER'] ?? '');
-    if ($o === '') return true;
+    $o = $_SERVER['HTTP_ORIGIN'] ?? '';
+    if ($o === '' || $o === 'null') $o = $_SERVER['HTTP_REFERER'] ?? '';   // a literal "null" origin carries no host: fall back to the Referer
+    if ($o === '') return true;                                                  // the CSRF token and the SameSite=Strict cookie are still required
     return (parse_url($o, PHP_URL_HOST) ?? '') === (parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST) ?? '-');
 }
 
