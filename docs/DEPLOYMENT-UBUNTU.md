@@ -391,22 +391,112 @@ EOF
 
 Copy `/var/backups/argus` off the server. Store `config-*.tgz` (it holds `app.key`) in a different place from the SQL dumps. Test one full restore on a spare machine: install the code, restore `config/`, import the dump, open the site.
 
-## 14. Upgrade later
+## 14. Upgrade an existing installation
+
+Use this when an earlier Argus (or SAIP) version already runs on the server. Set `DIR` to the folder it runs from (find it with `sudo apache2ctl -S`, or `grep -r DocumentRoot /etc/apache2/sites-enabled`). The package contains no instance files, and the steps below never overwrite `config/config.php`, `config/app.key` or `config/installed.lock`.
+
+**Important:** `config/` also holds application files that change between releases (`rbac.php`, `modules.php`, `asset_types.php`, `type_rules.php`, `service_rules.php`, `eol.php`, `shared_ip_ranges.php`). They must be replaced by the new ones. Never exclude the whole `config/` folder; exclude only the four instance files, as below.
 
 ```bash
-scp saip-2.3.0.zip SHA256SUMS-2.3.0.txt user@host:/tmp/ && ssh user@host
-cd /tmp && grep saip-2.3.0.zip SHA256SUMS-2.3.0.txt | sha256sum -c -
-sudo -u root tar czf /var/backups/argus/pre-upgrade-$(date +%F).tgz -C /var/www/argus config
-sudo mysqldump --defaults-extra-file=/root/.argus-backup.cnf --single-transaction saip | gzip > /var/backups/argus/pre-upgrade-$(date +%F).sql.gz
-sudo unzip -q -o /tmp/saip-2.3.0.zip -d /tmp/argus-new
-sudo rsync -a --exclude=config/ /tmp/argus-new/saip/ /var/www/argus/
-sudo chown -R root:www-data /var/www/argus && sudo chown -R www-data:www-data /var/www/argus/config
+export DIR=/var/www/argus
+export NEW=2.2.0
+cd /tmp && grep saip-$NEW.zip SHA256SUMS-$NEW.txt | sha256sum -c -        # must print OK
+
+# 1. Know what is installed and how the app connects (no passwords are printed)
+cat $DIR/VERSION; sudo cat $DIR/config/installed.lock; echo
+sudo grep -E "'(host|port|name|user)'" $DIR/config/config.php
+export DBNAME=$(sudo php -r "echo (include '$DIR/config/config.php')['db']['name'];")
+
+# 2. Back up: database, config folder, and the old code
+sudo mkdir -p /var/backups/argus && sudo chmod 700 /var/backups/argus
+sudo mysqldump --single-transaction --routines "$DBNAME" | gzip > /var/backups/argus/pre-$NEW-$(date +%F).sql.gz
+sudo tar czf /var/backups/argus/pre-$NEW-config-$(date +%F).tgz -C $DIR config
+sudo tar czf /var/backups/argus/pre-$NEW-code-$(date +%F).tgz -C $(dirname $DIR) $(basename $DIR) --exclude="*/config"
+ls -lh /var/backups/argus/pre-$NEW-*            # all three files must exist and not be empty
+
+# 3. Unpack the new release beside the old one and copy it over, keeping only the instance files
+sudo rm -rf /root/argus-new && sudo mkdir /root/argus-new
+sudo unzip -q /tmp/saip-$NEW.zip -d /root/argus-new
+sudo rsync -a --exclude=/config/config.php --exclude=/config/app.key --exclude=/config/installed.lock --exclude=/config/initial-admin.txt /root/argus-new/saip/ $DIR/
+sudo chown -R root:www-data $DIR
+sudo find $DIR -type d -exec chmod 750 {} \; ; sudo find $DIR -type f -exec chmod 640 {} \;
+sudo chown -R www-data:www-data $DIR/config && sudo chmod 770 $DIR/config      # writable during the upgrade, so installed.lock can be updated
+sudo chmod 640 $DIR/config/config.php $DIR/config/app.key
+cat $DIR/VERSION                                   # must show the new version
+
+# 4. If you edited any of these lists, re-apply your edits (compare with the backup)
+mkdir -p /tmp/oldcfg && sudo tar xzf /var/backups/argus/pre-$NEW-config-$(date +%F).tgz -C /tmp/oldcfg
+for f in shared_ip_ranges asset_types type_rules service_rules eol modules rbac; do sudo diff -q /tmp/oldcfg/config/$f.php $DIR/config/$f.php >/dev/null || echo "changed in the new release: $f.php (only a problem if you had edited it)"; done
+
+# 5. Reload PHP so the new code is used
+sudo systemctl reload php8.3-fpm 2>/dev/null; sudo systemctl reload apache2
 ```
 
-Browse to the site, sign in as a super administrator on the upgrade page and click **Upgrade now** (enter the admin database login if new tables are needed). The `rsync --exclude=config/` keeps `config.php`, `app.key` and `installed.lock`.
+**6. Run the database upgrade.** The new release adds tables (the upgrade page lists them), so the upgrade page needs an administrative database login once. Create a temporary one limited to the Argus database:
 
-Rollback: restore the pre-upgrade SQL dump and the previous files.
+```bash
+export ADMINPW=$(openssl rand -base64 24 | tr -d '/+=')
+sudo mariadb <<EOF
+CREATE USER IF NOT EXISTS 'argus_admin'@'localhost' IDENTIFIED BY '$ADMINPW';
+GRANT ALL PRIVILEGES ON \`$DBNAME\`.* TO 'argus_admin'@'localhost' WITH GRANT OPTION;
+GRANT CREATE USER ON *.* TO 'argus_admin'@'localhost';
+FLUSH PRIVILEGES;
+EOF
+echo "Upgrade DB login: argus_admin / $ADMINPW"
+```
 
+Then allow only your own IP to open the upgrade page while you work (`install.php` is the upgrade page; the package restores it even if you deleted it earlier):
+
+```bash
+export ADMIN_IP=203.0.113.10        # your IP
+sudo tee /etc/apache2/conf-available/argus-install.conf >/dev/null <<EOF
+<Directory $DIR>
+    <Files install.php>
+        Require ip $ADMIN_IP
+    </Files>
+</Directory>
+EOF
+sudo a2enconf argus-install && sudo apache2ctl configtest && sudo systemctl reload apache2
+```
+
+In the browser: open `https://your-host/` (it redirects to `install.php`). The page shows the installed version, the new version and the pending migrations. Sign in as a `super_admin`, tick the backup confirmation, enter the `argus_admin` login and password, and click **Upgrade now**. The log should end with the migrations applied and no errors. Collectors get a short 503 during this and retry on their own.
+
+**7. Clean up after the upgrade:**
+
+```bash
+sudo chmod 750 $DIR/config
+sudo a2disconf argus-install && sudo systemctl reload apache2
+sudo mariadb -e "DROP USER 'argus_admin'@'localhost';"
+sudo rm -rf /root/argus-new /tmp/oldcfg
+sudo mariadb -e "SELECT COUNT(*) AS migrations FROM \`$DBNAME\`.schema_migrations"        # 42 after upgrading to 2.2.0
+sudo cat $DIR/config/installed.lock; echo
+```
+
+**8. Make sure the scheduled jobs of this release exist.** 2.2.0 added jobs. Check the file and add any line that is missing (section 11 has the full list):
+
+```bash
+sudo cat /etc/cron.d/argus 2>/dev/null || echo "no /etc/cron.d/argus yet"
+grep -c "" /etc/cron.d/argus; grep -E "snmp-poll|vcenter-poll|monitor-run|contract-alerts|lifecycle-alerts" /etc/cron.d/argus
+```
+
+**9. Verify.** Sign in; the sidebar should show **Argus** and the tagline; **Assets & Workstations**, **Network Discovery**, **VMware** (if you have the permission) and the new menu items load. Run the lock-down check from section 10 again (every line 403 or 404). Check `sudo tail -50 /var/log/apache2/argus-error.log` for errors.
+
+**10. Collectors.** Existing collectors keep working. To get the 2.2.0 features (hardware and software inventory, Docker containers, server roles), download the new collector package from the console and run `Install-Collector.ps1` again on the PCs (the existing configuration is kept). Do a pilot first.
+
+**Rollback** (if the upgrade page fails or the site misbehaves):
+
+```bash
+# restore the database from the pre-upgrade dump
+sudo mariadb -e "DROP DATABASE \`$DBNAME\`; CREATE DATABASE \`$DBNAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+zcat /var/backups/argus/pre-$NEW-$(date +%F).sql.gz | sudo mariadb "$DBNAME"
+# restore the old code and config
+sudo tar xzf /var/backups/argus/pre-$NEW-code-$(date +%F).tgz -C $(dirname $DIR)
+sudo tar xzf /var/backups/argus/pre-$NEW-config-$(date +%F).tgz -C $DIR
+sudo chown -R root:www-data $DIR && sudo chown -R www-data:www-data $DIR/config
+sudo systemctl reload php8.3-fpm 2>/dev/null; sudo systemctl reload apache2
+```
+
+Restoring the dump is safer than `php tools/migrate.php down`, which reverts one migration at a time. Use the dump taken in step 2 (the file name has that day's date; adjust it if you restore on another day). The database accounts live outside the dump and are kept. If the application cannot write after a restore, re-apply its grants with `php tools/db-grants.php saip_app localhost` (needs the administrative login in the configuration, or run it with the temporary `argus_admin` account).
 ## 15. Troubleshooting
 
 | Symptom | Check |

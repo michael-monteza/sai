@@ -338,7 +338,7 @@ try {
     if ($wsIp) { $hb.workstation_ip = $wsIp }
     foreach ($kv in (Get-DeviceIdentity).GetEnumerator()) { $hb[$kv.Key] = $kv.Value }
     $hbr = Invoke-Saip 'POST' 'collector/heartbeat' $hb $auth
-    if ($hbr -and $hbr.scan_requested) { $state.lastInventoryUtc = $null; Write-Log 'INFO' 'Scan requested from the console: scanning now.' }   // "Scan now"; the server clears the request when the scan arrives
+    if ($hbr -and $hbr.scan_requested) { $state.lastInventoryUtc = $null; Write-Log 'INFO' 'Scan requested from the console: scanning now.' }   # "Scan now"; the server clears the request when the scan arrives
     Send-InventoryIfDue $state $auth
     Send-ConnectionsIfDue $state $auth
     if ((Get-SpoolFiles).Count -eq 0) { $state.lastError = $null }      # healthy again
