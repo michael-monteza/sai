@@ -68,6 +68,23 @@ final class Reports
             'collector-health' => ['Collector health', 'Status and sync state of each collector.', [
                 'computer_name' => 'Computer', 'status' => 'Status', 'collector_version' => 'Version', 'last_seen' => 'Last seen (UTC)', 'config_version_applied' => 'Config version',
                 'spool_depth' => 'Spool depth', 'failed_submissions' => 'Failed submissions', 'last_error' => 'Last error']],
+            'compliance-controls' => ['Control status by framework', 'Every NIST AI RMF, NIST CSF 2.0 and NPC checklist control with its recorded status, owner, evidence and review dates. Needs the compliance permission.', [
+                'framework' => 'Framework', 'ref' => 'Control', 'title' => 'Title', 'status' => 'Status', 'owner' => 'Owner', 'evidence' => 'Evidence', 'last_reviewed' => 'Last reviewed', 'next_review' => 'Next review', 'flag' => 'Flag']],
+            'compliance-crosswalk' => ['Control crosswalk to ISO 42001', 'Each framework control with the ISO/IEC 42001 controls it relates to and how many of those are marked compliant. Needs the compliance permission.', [
+                'framework' => 'Framework', 'ref' => 'Control', 'title' => 'Title', 'status' => 'Status', 'iso_controls' => 'Related ISO 42001 controls', 'iso_compliant' => 'ISO controls compliant']],
+            'compliance-evidence' => ['Evidence freshness', 'Controls with recorded evidence and how old the last review is, flagging reviews overdue, evidence over a year old and evidence with no review date. Needs the compliance permission.', [
+                'framework' => 'Framework', 'ref' => 'Control', 'title' => 'Title', 'status' => 'Status', 'evidence' => 'Evidence', 'last_reviewed' => 'Last reviewed', 'age_days' => 'Days since review', 'next_review' => 'Next review', 'flag' => 'Flag']],
+            'incident-log' => ['Incident log', 'Security incidents and personal data breaches with dates, severity, counts and the state of the NPC notification. Counts only, no details of people. Needs the compliance permission.', [
+                'reference' => 'Reference', 'title' => 'Incident', 'kind' => 'Kind', 'severity' => 'Severity', 'status' => 'Status', 'aware_at' => 'Aware (UTC)', 'affected_count' => 'People affected', 'npc_required' => 'NPC notice needed', 'npc_notified_at' => 'NPC notified (UTC)', 'clock' => 'Notification clock']],
+            'risk-register' => ['Risk register', 'Risks with likelihood, impact, treatment, residual score, owner, due date and acceptance. Needs the compliance permission.', [
+                'reference' => 'Reference', 'title' => 'Risk', 'category' => 'Category', 'inherent' => 'Inherent score', 'treatment' => 'Treatment', 'residual' => 'Residual score', 'status' => 'Status', 'owner' => 'Owner', 'due_date' => 'Due', 'flag' => 'Flag']],
+            'privacy-inventory' => ['Personal data in AI services', 'AI services recorded as handling personal data: types, purpose, lawful basis, retention, transfers abroad, vendor and assessment status. Needs the compliance permission.', [
+                'service_name' => 'Service', 'provider' => 'Provider', 'data_class' => 'Data class', 'data_types' => 'Personal data types', 'sensitive' => 'Sensitive', 'purpose' => 'Purpose', 'lawful_basis' => 'Lawful basis',
+                'retention' => 'Retention', 'cross_border' => 'Transfers abroad', 'transfer_countries' => 'Countries', 'processor' => 'Vendor', 'dpa_status' => 'Agreement', 'pia_status' => 'Assessment', 'pia_next_review' => 'Next review']],
+            'privacy-assessments' => ['Privacy impact assessment status', 'Every AI service handling personal data with the state of its privacy impact assessment, flagging missing and overdue ones. Needs the compliance permission.', [
+                'service_name' => 'Service', 'pia_status' => 'Status', 'pia_outcome' => 'Outcome', 'pia_date' => 'Assessed on', 'pia_next_review' => 'Next review', 'pia_reviewer' => 'Reviewer', 'pia_reference' => 'Reference', 'flag' => 'Flag']],
+            'privacy-vendors' => ['Vendors and data processing agreements', 'Vendors that process personal data, where they are, and the state and dates of the written agreement. Needs the compliance permission.', [
+                'name' => 'Vendor', 'country' => 'Country', 'dpa_status' => 'Agreement', 'dpa_signed_on' => 'Signed on', 'dpa_expires_on' => 'Ends on', 'reference' => 'Reference', 'services' => 'AI services', 'flag' => 'Flag']],
             'registry' => ['AI services & DNS registry', 'Registered services with their domains and matching rules.', [
                 'service_name' => 'Service', 'provider' => 'Provider', 'sanction_status' => 'Classification', 'domain' => 'Domain', 'domain_type' => 'Domain type', 'matching_rule' => 'Matching', 'active' => 'Active', 'archived' => 'Archived']],
         ];
@@ -164,6 +181,38 @@ final class Reports
             case 'certificate-expiry':
                 return Db::all('SELECT a.id asset_id, a.hostname, c.subject, c.issuer, c.store, c.not_after, DATEDIFF(c.not_after, CURDATE()) days_left, c.self_signed FROM asset_certificates c JOIN assets a ON a.id = c.asset_id
                     WHERE c.tenant_id = ? AND c.is_active = 1 AND a.state <> \'ignored\' AND c.store IN (\'LocalMachine\\\\My\', \'LocalMachine\\\\WebHosting\') AND c.not_after IS NOT NULL AND c.not_after <= CURDATE() + INTERVAL ? DAY ORDER BY c.not_after LIMIT 5000', [$t, $days]);
+            case 'compliance-controls':
+            case 'compliance-evidence':
+            case 'compliance-crosswalk':
+                $iso = array_column(Db::all('SELECT control_code, compliant FROM iso_controls WHERE tenant_id = ?', [$t]), 'compliant', 'control_code');
+                $out = [];
+                foreach (array_keys(Compliance::frameworks()) as $fw) {
+                    $f = Compliance::framework($t, $fw);
+                    foreach ($f['controls'] as $c) {
+                        $age = $c['last_reviewed'] ? (int)floor((time() - strtotime($c['last_reviewed'] . ' UTC')) / 86400) : null;
+                        $flag = $c['review_overdue'] ? 'Review overdue' : ($c['evidence_stale'] ? 'Evidence over a year old' : (($c['evidence'] && !$c['last_reviewed']) ? 'No review date' : ($c['status'] === 'not_started' ? 'Not started' : '')));
+                        if ($name === 'compliance-controls') $out[] = ['framework' => $f['short'], 'ref' => $c['ref'], 'title' => $c['title'], 'status' => $c['status'], 'owner' => $c['owner'], 'evidence' => $c['evidence'], 'last_reviewed' => $c['last_reviewed'], 'next_review' => $c['next_review'], 'flag' => $flag];
+                        elseif ($name === 'compliance-evidence') { if ($c['evidence'] || $c['last_reviewed']) $out[] = ['framework' => $f['short'], 'ref' => $c['ref'], 'title' => $c['title'], 'status' => $c['status'], 'evidence' => $c['evidence'], 'last_reviewed' => $c['last_reviewed'], 'age_days' => $age, 'next_review' => $c['next_review'], 'flag' => $flag]; }
+                        else { $ok = count(array_filter($c['iso'], static fn ($k) => (int)($iso[$k] ?? 0) === 1)); $out[] = ['framework' => $f['short'], 'ref' => $c['ref'], 'title' => $c['title'], 'status' => $c['status'], 'iso_controls' => implode(', ', $c['iso']), 'iso_compliant' => $c['iso'] ? "$ok of " . count($c['iso']) : '-']; }
+                    }
+                }
+                return $out;
+            case 'incident-log':
+                return array_map(static fn ($r) => ['reference' => $r['reference'], 'title' => $r['title'], 'kind' => $r['kind'], 'severity' => $r['severity'], 'status' => $r['status'], 'aware_at' => $r['aware_at'], 'affected_count' => $r['affected_count'], 'npc_required' => $r['npc_required'], 'npc_notified_at' => $r['npc_notified_at'], 'clock' => $r['clock']], Incidents::list($t));
+            case 'risk-register':
+                return array_map(static fn ($r) => ['reference' => $r['reference'], 'title' => $r['title'], 'category' => $r['category'], 'inherent' => $r['inherent'], 'treatment' => $r['treatment'], 'residual' => $r['residual'], 'status' => $r['status'],
+                    'owner' => $r['owner'], 'due_date' => $r['due_date'], 'flag' => $r['treatment_overdue'] ? 'Treatment overdue' : ($r['review_overdue'] ? 'Acceptance review overdue' : ($r['accepted_high'] ? 'Accepted at high level' : ''))], RiskRegister::list($t));
+            case 'privacy-inventory':
+                return array_map(static fn ($r) => ['service_name' => $r['service_name'], 'provider' => $r['provider'], 'data_class' => $r['data_class'], 'data_types' => $r['data_types'], 'sensitive' => $r['sensitive_data'] ? 'Yes' : 'No', 'purpose' => $r['purpose'],
+                    'lawful_basis' => $r['lawful_basis'], 'retention' => $r['retention'], 'cross_border' => $r['cross_border'] ? 'Yes' : 'No', 'transfer_countries' => $r['transfer_countries'], 'processor' => $r['processor_name'], 'dpa_status' => $r['dpa_status'],
+                    'pia_status' => $r['pia_status'], 'pia_next_review' => $r['pia_next_review']], array_values(array_filter(Privacy::services($t), static fn ($r) => $r['in_scope'])));
+            case 'privacy-assessments':
+                return array_map(static fn ($r) => ['service_name' => $r['service_name'], 'pia_status' => $r['pia_status'], 'pia_outcome' => $r['pia_outcome'], 'pia_date' => $r['pia_date'], 'pia_next_review' => $r['pia_next_review'],
+                    'pia_reviewer' => $r['pia_reviewer'], 'pia_reference' => $r['pia_reference'], 'flag' => $r['pia_overdue'] ? 'Review overdue' : ($r['pia_gap'] ? 'No completed assessment' : '')], array_values(array_filter(Privacy::services($t), static fn ($r) => $r['in_scope'] || $r['pia_overdue'])));
+            case 'privacy-vendors':
+                $today = gmdate('Y-m-d');
+                return array_map(static fn ($p) => ['name' => $p['name'], 'country' => $p['country'], 'dpa_status' => $p['dpa_status'], 'dpa_signed_on' => $p['dpa_signed_on'], 'dpa_expires_on' => $p['dpa_expires_on'], 'reference' => $p['reference'], 'services' => $p['services'],
+                    'flag' => ($p['dpa_status'] === 'expired' || ($p['dpa_expires_on'] && $p['dpa_expires_on'] < $today)) ? 'Agreement expired' : (in_array($p['dpa_status'], ['none', 'requested'], true) ? 'No signed agreement' : '')], Privacy::processors($t));
             case 'privileged-services':
                 return Db::all('SELECT a.id asset_id, a.hostname, s.name service, s.display_name, s.run_as, s.start_mode FROM asset_services s JOIN assets a ON a.id = s.asset_id
                     WHERE s.tenant_id = ? AND s.is_active = 1 AND s.state = \'Running\' AND a.state <> \'ignored\' AND s.run_as IS NOT NULL AND LOWER(s.run_as) NOT IN (\'nt authority\\\\localservice\', \'nt authority\\\\networkservice\', \'localservice\', \'networkservice\')

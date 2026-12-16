@@ -38,7 +38,7 @@ final class Rbac
             }
         }
         $all['assets.pii.read'] = true; $all['assets.import'] = true; $all['assets.lifecycle'] = true; $all['assets.security.read'] = true; $all['assets.financial.read'] = true; $all['assets.identity.read'] = true; $all['assets.network.scan'] = true; $all['assets.baseline.write'] = true;   // names and emails of employees: admins only
-        foreach (['inventory', 'registry', 'discovery', 'workstations', 'assets', 'collectors', 'governance', 'iso', 'adoption', 'users', 'tenants', 'integrations', 'services', 'security'] as $a) {
+        foreach (['inventory', 'registry', 'discovery', 'workstations', 'assets', 'collectors', 'governance', 'iso', 'adoption', 'users', 'tenants', 'integrations', 'services', 'security', 'compliance'] as $a) {
             foreach (['read', 'write', 'delete'] as $x) $all["$a.$x"] = true;
         }
         foreach (['monitoring.write', 'retention.write', 'audit.read', 'reports.read', 'reports.write', 'dashboard.read', 'settings.auth'] as $p) $all[$p] = true;

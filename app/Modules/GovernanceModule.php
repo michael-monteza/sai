@@ -159,7 +159,7 @@ final class GovernanceModule extends Controller
                     ServiceRepo::assertDomainsFree($t, [$domain], 0);
                     Db::run('INSERT INTO ai_services (tenant_id, service_name, provider, primary_domain, category, sanction_status, data_class, risk_score, owner, purpose, data_categories, lifecycle, source, created_by, updated_by)
                              VALUES (?,?,?,?,?, "sanctioned", "Internal", ?, ?, ?, ?, "Formally Sanctioned", "request", ?, ?)',
-                        [$t, $r['tool_name'], 'Unknown', $domain, 'Generative AI', Risk::score('Internal', 50, 50, 50, 0), $r['requester'], $r['justification'], $r['data_class'], $u, $u]);
+                        [$t, $r['tool_name'], 'Unknown', $domain, 'Generative AI', Risk::score('Internal', 50, 50, 50, 0, $t), $r['requester'], $r['justification'], $r['data_class'], $u, $u]);
                     $serviceId = Db::insertId();
                     Db::run('INSERT INTO ai_domains (tenant_id, ai_service_id, domain, created_by, updated_by) VALUES (?,?,?,?,?)', [$t, $serviceId, $domain, $u, $u]);
                 }

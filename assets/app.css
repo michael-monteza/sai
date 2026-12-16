@@ -248,3 +248,12 @@ a.pf-btn{text-decoration:none}
 .nav-pills .nav-link:hover{border-color:#f16a21;color:#2d307a}
 .nav-pills .nav-link.active{background:#2d307a;border-color:#2d307a;color:#fff}
 .nav-tabs .nav-link .badge{margin-left:4px}
+
+/* Printable packs and reports (Compliance): same typeface and scale as the rest of the app */
+.doc-pack{font-size:.84rem;line-height:1.5}
+.doc-pack h2,.doc-pack h4{font-size:1.15rem;font-weight:600;margin:0 0 .35rem}
+.doc-pack h3{font-size:.95rem;font-weight:600;margin:1rem 0 .35rem}
+.doc-pack table{width:100%;border-collapse:collapse;margin:.4rem 0}
+.doc-pack th,.doc-pack td{border:1px solid #dfe2ee;padding:.3rem .5rem;text-align:left;vertical-align:top}
+.doc-pack th{background:#f4f5f7;font-weight:600;font-size:.75rem}
+.doc-pack p,.doc-pack ul{font-size:.76rem}

@@ -57,6 +57,11 @@ $nav = [
     'Governance & Audit' => [
         ['governance', 'file-text', 'Governance & Requests', 'governance.read', 'bReq', 'warning'],
         ['iso', 'shield-check', 'ISO 42001 Readiness', 'iso.read', 'bIso', 'success'],
+        ['compliance', 'file-text', 'Compliance (NIST, DPA)', 'compliance.read'],
+        ['privacy', 'shield-check', 'Privacy registers', 'compliance.read'],
+        ['incidents', 'clipboard-list', 'Breach & incident register', 'compliance.read'],
+        ['risks', 'clipboard-list', 'Risk register', 'compliance.read'],
+        ['packs', 'file-text', 'Evidence packs', 'compliance.read'],
         ['audit', 'clipboard-list', 'Audit Log', 'audit.read'],   // evidence trail for audits
     ],
     'Integrations' => [
@@ -189,6 +194,7 @@ $ico = static fn (string $id, string $cls = 'i'): string => '<svg class="' . $cl
 <script src="<?= $base ?>/assets/vcenter.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/vcenter.js') ?>"></script>
 <script src="<?= $base ?>/assets/maps.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/maps.js') ?>"></script>
 <script src="<?= $base ?>/assets/security.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/security.js') ?>"></script>
+<script src="<?= $base ?>/assets/compliance.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/compliance.js') ?>"></script>
 <script src="<?= $base ?>/assets/netdisc.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/netdisc.js') ?>"></script>
 <script src="<?= $base ?>/assets/downloads.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/downloads.js') ?>"></script>
 <script src="<?= $base ?>/assets/assettypes.js?v=<?= (int)@filemtime(SAIP_ROOT . '/assets/assettypes.js') ?>"></script>

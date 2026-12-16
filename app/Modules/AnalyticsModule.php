@@ -32,7 +32,7 @@ final class AnalyticsModule extends Controller
         $active = array_values(array_filter($services, static fn ($s) => (int)$s['active'] === 1 && $s['in_inventory']));
         $shadow = array_values(array_filter($active, static fn ($s) => $s['sanction_status'] === 'unsanctioned'));
         $byLevel = ['Low' => 0, 'Medium' => 0, 'High' => 0, 'Critical' => 0];
-        foreach ($active as $s) $byLevel[Risk::level((int)$s['risk_score'])]++;
+        foreach ($active as $s) $byLevel[Risk::level((int)$s['risk_score'], $t)]++;
         $sensitive = count(array_filter($active, static fn ($s) => (int)$s['events_30d'] > 0 && in_array($s['data_class'], ['Confidential', 'Restricted / PII'], true)));
         $col = Db::one("SELECT COUNT(*) total, COALESCE(SUM(status='authorized'),0) authorized,
                  COALESCE(SUM(status='authorized' AND last_seen >= UTC_TIMESTAMP() - INTERVAL 15 MINUTE),0) online FROM collectors WHERE tenant_id = ?", [$t]);
@@ -63,6 +63,8 @@ final class AnalyticsModule extends Controller
         $lic = \Saip\Licence::status($t); $ipam = \Saip\Ipam::subnets($t);
         $live = "state = 'managed' AND lifecycle_status NOT IN ('disposed','retired')";
         $out = [
+            'risks_overdue' => \Saip\RiskRegister::kpis($t)['treatments_overdue'],
+            'incidents_overdue' => \Saip\Incidents::kpis($t)['overdue'],
             'deviations' => (int)Db::val("SELECT COUNT(DISTINCT d.asset_id) FROM asset_deviations d JOIN assets a ON a.id = d.asset_id WHERE d.tenant_id = ? AND d.status = 'open' AND a.state <> 'ignored'", [$t]),
             'warranty_expiring' => (int)Db::val("SELECT COUNT(*) FROM assets WHERE tenant_id = ? AND $live AND warranty_expiry IS NOT NULL AND warranty_expiry <= CURDATE() + INTERVAL 90 DAY", [$t]),
             'contracts_ending' => (int)Db::val('SELECT COUNT(*) FROM contracts WHERE tenant_id = ? AND renewal_status IN (\'active\', \'renewing\') AND end_date IS NOT NULL AND end_date >= CURDATE() AND end_date <= CURDATE() + INTERVAL 90 DAY', [$t]),

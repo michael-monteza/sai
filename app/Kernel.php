@@ -5,7 +5,7 @@ namespace Saip;
 
 use Saip\Http\ErrorHandler;
 use Saip\Middleware\{ConsoleSession, RequestContext, SecurityHeaders};
-use Saip\Modules\{AdminModule, AnalyticsModule, AssetImportModule, AssetsModule, AssetInventoryModule, LifecycleModule, ProcurementModule, AssetRecordModule, BaselineModule, DependencyModule, AccountsModule, NetworkDiscoveryModule, CollectorApiModule, DiscoveryModule, FleetModule, DownloadsModule, ServicesModule, BusinessServicesModule, EolModule, RenewalsModule, PurchasingModule, HardwareModule, LocationsModule, IpamModule, MonitorModule, ReportBuilderModule, SnmpModule, VcenterModule, MapModule, SecurityModule, GovernanceModule, IntegrationsModule, InventoryModule, PagesModule, RegistryModule, SettingsModule, SiemModule, SysmonModule};
+use Saip\Modules\{AdminModule, ComplianceModule, AnalyticsModule, AssetImportModule, AssetsModule, AssetInventoryModule, LifecycleModule, ProcurementModule, AssetRecordModule, BaselineModule, DependencyModule, AccountsModule, NetworkDiscoveryModule, CollectorApiModule, DiscoveryModule, FleetModule, DownloadsModule, ServicesModule, BusinessServicesModule, EolModule, RenewalsModule, PurchasingModule, HardwareModule, LocationsModule, IpamModule, MonitorModule, ReportBuilderModule, SnmpModule, VcenterModule, MapModule, SecurityModule, GovernanceModule, IntegrationsModule, InventoryModule, PagesModule, RegistryModule, SettingsModule, SiemModule, SysmonModule};
 use Slim\App;
 use Slim\Factory\AppFactory;
 use Slim\Routing\RouteCollectorProxy as Group;
@@ -14,7 +14,7 @@ use Slim\Routing\RouteCollectorProxy as Group;
 final class Kernel
 {
     /** Console modules: each registers its own routes and per-route permissions. */
-    private const CONSOLE_MODULES = [AdminModule::class, InventoryModule::class, RegistryModule::class, DiscoveryModule::class, FleetModule::class, AssetsModule::class, AssetImportModule::class, AssetInventoryModule::class, LifecycleModule::class, ProcurementModule::class, AssetRecordModule::class, BaselineModule::class, DependencyModule::class, AccountsModule::class, NetworkDiscoveryModule::class, DownloadsModule::class, ServicesModule::class, BusinessServicesModule::class, EolModule::class, RenewalsModule::class, PurchasingModule::class, HardwareModule::class, LocationsModule::class, IpamModule::class, MonitorModule::class, ReportBuilderModule::class, SnmpModule::class, VcenterModule::class, MapModule::class, SecurityModule::class, GovernanceModule::class, AnalyticsModule::class, SettingsModule::class, IntegrationsModule::class, SysmonModule::class];
+    private const CONSOLE_MODULES = [AdminModule::class, ComplianceModule::class, InventoryModule::class, RegistryModule::class, DiscoveryModule::class, FleetModule::class, AssetsModule::class, AssetImportModule::class, AssetInventoryModule::class, LifecycleModule::class, ProcurementModule::class, AssetRecordModule::class, BaselineModule::class, DependencyModule::class, AccountsModule::class, NetworkDiscoveryModule::class, DownloadsModule::class, ServicesModule::class, BusinessServicesModule::class, EolModule::class, RenewalsModule::class, PurchasingModule::class, HardwareModule::class, LocationsModule::class, IpamModule::class, MonitorModule::class, ReportBuilderModule::class, SnmpModule::class, VcenterModule::class, MapModule::class, SecurityModule::class, GovernanceModule::class, AnalyticsModule::class, SettingsModule::class, IntegrationsModule::class, SysmonModule::class];
 
     public static function create(): App
     {

@@ -1,0 +1,46 @@
+-- Privacy registers (Phase 2): what personal data each AI service may receive, the privacy impact assessment (PIA) for it, and the vendors that process it.
+-- No personal data about people is stored here: only categories, purposes and the status of paperwork.
+CREATE TABLE IF NOT EXISTS privacy_processors (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id     INT UNSIGNED NOT NULL,
+  name          VARCHAR(150) NOT NULL,
+  country       VARCHAR(80)  NULL,
+  dpa_status    ENUM('none','requested','signed','expired') NOT NULL DEFAULT 'none',
+  dpa_signed_on DATE NULL,
+  dpa_expires_on DATE NULL,
+  reference     VARCHAR(300) NULL,
+  notes         VARCHAR(500) NULL,
+  updated_at    DATETIME NOT NULL DEFAULT UTC_TIMESTAMP(),
+  updated_by    VARCHAR(100) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_pp_name (tenant_id, name),
+  CONSTRAINT fk_pp_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS privacy_profiles (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       INT UNSIGNED NOT NULL,
+  service_id      INT UNSIGNED NOT NULL,
+  handles_personal TINYINT(1) NOT NULL DEFAULT 0,
+  data_types      VARCHAR(300) NULL,
+  sensitive_data  TINYINT(1) NOT NULL DEFAULT 0,
+  data_subjects   VARCHAR(200) NULL,
+  purpose         VARCHAR(300) NULL,
+  lawful_basis    ENUM('consent','contract','legal_obligation','vital_interest','public_task','legitimate_interest') NULL,
+  retention       VARCHAR(100) NULL,
+  cross_border    TINYINT(1) NOT NULL DEFAULT 0,
+  transfer_countries VARCHAR(200) NULL,
+  processor_id    INT UNSIGNED NULL,
+  pia_status      ENUM('not_started','in_progress','completed','not_required') NOT NULL DEFAULT 'not_started',
+  pia_date        DATE NULL,
+  pia_reviewer    VARCHAR(100) NULL,
+  pia_outcome     ENUM('low','medium','high') NULL,
+  pia_next_review DATE NULL,
+  pia_reference   VARCHAR(300) NULL,
+  updated_at      DATETIME NOT NULL DEFAULT UTC_TIMESTAMP(),
+  updated_by      VARCHAR(100) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_pprof (tenant_id, service_id),
+  CONSTRAINT fk_pprof_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_pprof_service FOREIGN KEY (service_id) REFERENCES ai_services(id) ON DELETE CASCADE,
+  CONSTRAINT fk_pprof_proc FOREIGN KEY (processor_id) REFERENCES privacy_processors(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

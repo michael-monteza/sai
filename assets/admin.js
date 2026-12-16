@@ -31,9 +31,9 @@ FORMS.company = async arg => {
   const { tenants } = await api('GET', 'tenants'), t = arg ? tenants.find(x => +x.id === +arg) : null;
   if (arg && !t) { toast('Company not found', 'danger'); leaveTo('#companies'); return; }
   return formPage({ title: t ? `Edit ${t.name}` : 'Add company', icon: 'fa-building', sub: 'Companies', back: formBack('#companies'), backLabel: 'Back to Companies', values: t || {},
-    fields: [{ name: 'name', label: 'Company name', required: true, maxlength: 150 }].concat(t ? [{ name: 'status', label: 'Status', type: 'select', options: [['active', 'Active'], ['suspended', 'Suspended (collectors and users blocked)']] }] : [{ name: 'slug', label: 'Short name (optional)', maxlength: 60, mono: true, help: 'Used in URLs and tools; letters, digits, hyphen.' }]),
+    fields: [{ name: 'name', label: 'Company name', required: true, maxlength: 150 }, { name: 'privacy_role', label: 'Role under the Data Privacy Act', type: 'select', options: [['controller', 'Personal information controller (decides why and how data is processed)'], ['processor', "Personal information processor (processes on a customer's instructions)"]], help: "Used by the NPC compliance view. Confirm with the customer's data protection officer." }].concat(t ? [{ name: 'status', label: 'Status', type: 'select', options: [['active', 'Active'], ['suspended', 'Suspended (collectors and users blocked)']] }] : [{ name: 'slug', label: 'Short name (optional)', maxlength: 60, mono: true, help: 'Used in URLs and tools; letters, digits, hyphen.' }]),
     note: t ? '' : 'A new company gets its own AI register, ISO 42001 controls, policies and enrollment key.',
-    save: v => api('POST', t ? 'tenants/' + t.id : 'tenants', t ? { name: v.name, status: v.status } : v),
+    save: v => api('POST', t ? 'tenants/' + t.id : 'tenants', t ? { name: v.name, status: v.status, privacy_role: v.privacy_role } : v),
     done: r => { if (t) { toast('Company updated', 'success'); return; } toast('Company created', 'success'); S.secret = { title: 'Enrollment key', sub: r.name || 'Companies', note: "Shown once. Give it to the installer of this company's collectors.", text: r.enrollment_key, back: '#companies' }; return '#f/secret'; } });
 };
 

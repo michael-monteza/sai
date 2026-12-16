@@ -13,7 +13,7 @@ final class ReportBuilder
     /** The extra permission a catalogue report needs on top of reports.read, or null. */
     public static function permission(string $base): ?string
     {
-        return ['certificate-expiry' => 'assets.security.read', 'privileged-services' => 'assets.security.read', 'exposed-ports' => 'assets.security.read', 'local-administrators' => 'assets.identity.read', 'asset-value-by-department' => 'assets.financial.read'][$base] ?? null;
+        return ['compliance-controls' => 'compliance.read', 'compliance-crosswalk' => 'compliance.read', 'compliance-evidence' => 'compliance.read', 'incident-log' => 'compliance.read', 'risk-register' => 'compliance.read', 'privacy-inventory' => 'compliance.read', 'privacy-assessments' => 'compliance.read', 'privacy-vendors' => 'compliance.read', 'certificate-expiry' => 'assets.security.read', 'privileged-services' => 'assets.security.read', 'exposed-ports' => 'assets.security.read', 'local-administrators' => 'assets.identity.read', 'asset-value-by-department' => 'assets.financial.read'][$base] ?? null;
     }
 
     public static function allowed(string $role, string $base): bool

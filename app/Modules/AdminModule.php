@@ -209,7 +209,7 @@ final class AdminModule extends Controller
     public function tenants(Request $req, Response $res): Response
     {
         return $this->json($res, ['tenants' => Db::all(
-            "SELECT t.id, t.name, t.slug, t.status, t.created_at,
+            "SELECT t.id, t.name, t.slug, t.status, t.privacy_role, t.created_at,
                     (SELECT COUNT(*) FROM collectors c WHERE c.tenant_id = t.id) collectors,
                     (SELECT COUNT(*) FROM ai_usage_events e WHERE e.tenant_id = t.id) events,
                     (SELECT COUNT(*) FROM admin_users a WHERE a.tenant_id = t.id) users
@@ -220,8 +220,10 @@ final class AdminModule extends Controller
     {
         $b = $this->body($req);
         $name = $this->str($b, 'name', 150, true);
-        $r = Tenants::create($name, $this->str($b, 'slug', 60));
-        Audit::log($this->actor($req), 'tenant_created', $name, ['id' => $r['id']], $r['id'], null, ['name' => $name, 'slug' => $r['slug']]);
+        $role = $b['privacy_role'] ?? 'controller';
+        if (!in_array($role, ['controller', 'processor'], true)) throw new ApiException(422, 'validation_failed', 'Invalid privacy role.', ['privacy_role' => 'invalid']);
+        $r = Tenants::create($name, $this->str($b, 'slug', 60), $role);
+        Audit::log($this->actor($req), 'tenant_created', $name, ['id' => $r['id']], $r['id'], null, ['name' => $name, 'slug' => $r['slug'], 'privacy_role' => $role]);
         return $this->json($res, ['id' => $r['id'], 'slug' => $r['slug'], 'enrollment_key' => $r['enrollment_key'], 'note' => "Shown once. Give it to the company's collector installer."], 201);
     }
 
@@ -235,6 +237,10 @@ final class AdminModule extends Controller
         if (isset($b['status'])) {
             if (!in_array($b['status'], ['active', 'suspended'], true)) throw new ApiException(422, 'validation_failed', 'Invalid status.', ['status' => 'invalid']);
             $set['status'] = $b['status'];
+        }
+        if (isset($b['privacy_role'])) {
+            if (!in_array($b['privacy_role'], ['controller', 'processor'], true)) throw new ApiException(422, 'validation_failed', 'Invalid privacy role.', ['privacy_role' => 'invalid']);
+            $set['privacy_role'] = $b['privacy_role'];
         }
         if (!$set) throw new ApiException(422, 'validation_failed', 'Nothing to update.');
         Db::run('UPDATE tenants SET ' . implode(', ', array_map(static fn ($k) => "`$k` = ?", array_keys($set))) . ' WHERE id = ?', array_merge(array_values($set), [$id]));

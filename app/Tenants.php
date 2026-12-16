@@ -20,7 +20,7 @@ final class Tenants
      * Creates a company tenant and clones the AI service catalogue, ISO 42001 controls and policies into it.
      * @return array{id:int,slug:string,enrollment_key:string}
      */
-    public static function create(string $name, ?string $slug = null): array
+    public static function create(string $name, ?string $slug = null, string $privacyRole = 'controller'): array
     {
         $slug = self::slugify($slug ?: $name);
         $key = self::newEnrollmentKey();
@@ -30,7 +30,7 @@ final class Tenants
             if (Db::val('SELECT 1 FROM tenants WHERE slug = ?', [$slug])) {
                 throw new ApiException(409, 'tenant_exists', 'A tenant with this short name already exists.');
             }
-            Db::run('INSERT INTO tenants (name, slug, enrollment_key_hash, enrollment_key_enc) VALUES (?, ?, ?, ?)', [$name, $slug, hash('sha256', $key), \Saip\Security\Secrets::encrypt($key)]);
+            Db::run('INSERT INTO tenants (name, slug, enrollment_key_hash, enrollment_key_enc, privacy_role) VALUES (?, ?, ?, ?, ?)', [$name, $slug, hash('sha256', $key), \Saip\Security\Secrets::encrypt($key), $privacyRole]);
             $tid = Db::insertId();
 
             foreach (Db::all('SELECT * FROM catalog_services ORDER BY id') as $c) {

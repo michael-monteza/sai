@@ -2,15 +2,15 @@
 
 *See everything. Miss nothing.*
 
-Version 2.2.0. This is the short, ordered procedure. The reasons and the day-to-day operation are in `AdminGuide-README.md` (section numbers below point there).
+Version 2.3.0. This is the short, ordered procedure. The reasons and the day-to-day operation are in `AdminGuide-README.md` (section numbers below point there).
 
 ## 1. Packages
 
 | Package | File | Used for |
 |---|---|---|
-| Server | `dist/saip-2.2.0.zip` | The web application, with `vendor/`. Extract on the web server. |
-| Collector (offline) | `dist/SaipCollector-2.2.0.zip` | Scripts for workstations when you deploy by GPO, Intune or a file share. |
-| Checksums | `dist/SHA256SUMS-2.2.0.txt` | Proves the copy on the server is the one that was built. |
+| Server | `dist/saip-2.3.0.zip` | The web application, with `vendor/`. Extract on the web server. |
+| Collector (offline) | `dist/SaipCollector-2.3.0.zip` | Scripts for workstations when you deploy by GPO, Intune or a file share. |
+| Checksums | `dist/SHA256SUMS-2.3.0.txt` | Proves the copy on the server is the one that was built. |
 
 The console also builds a collector package with the server's address already filled in (**Collectors & Monitoring > Download collector package**, or **Downloads > Download, ready to connect**). Prefer that one when workstations can reach the console; use the offline package only when you must edit `collector.config.json` yourself.
 
@@ -24,7 +24,7 @@ Needs PHP 8.2+ with Composer dependencies already installed in `vendor/`.
 cd C:\xampp\htdocs\2026\saip
 php tests\run.php http://localhost:81/2026/saip   # against a staging copy, never production: expect "0 failed"
 php tools\make-release.php                        # builds the three files above in dist\
-Get-Content dist\SHA256SUMS-2.2.0.txt
+Get-Content dist\SHA256SUMS-2.3.0.txt
 ```
 
 Release checklist: `VERSION` holds the number you are shipping; the suite shows 0 failed; the sums file was produced by this build; the zip has no `config.php`, `app.key` or `.mock-tmp`.
@@ -36,10 +36,10 @@ Release checklist: `VERSION` holds the number you are shipping; the suite shows 
 3. Copy the three files to the server, then verify them:
 
 ```powershell
-Get-FileHash saip-2.2.0.zip -Algorithm SHA256        # must equal the line in SHA256SUMS-2.2.0.txt
+Get-FileHash saip-2.3.0.zip -Algorithm SHA256        # must equal the line in SHA256SUMS-2.3.0.txt
 ```
 ```bash
-sha256sum -c SHA256SUMS-2.2.0.txt
+sha256sum -c SHA256SUMS-2.3.0.txt
 ```
 
 ## 4. Fresh installation
@@ -77,6 +77,8 @@ Create these once (guide section 7; Task Scheduler on Windows, cron on Linux). R
 | Integration dispatcher | `php tools/dispatch-integrations.php` | Every 1-5 minutes |
 | IP ownership map | `php tools/refresh-ip-map.php` | Weekly |
 | Warranty and end-of-life alerts | `php tools/lifecycle-alerts.php` | Daily |
+| Incident notification reminders | `php tools/incident-alerts.php` | Hourly (at least daily) |
+| Compliance evidence snapshots | `php tools/compliance-snapshot.php` | Daily or weekly |
 | Contract renewal reminders | `php tools/contract-alerts.php` | Daily |
 | SNMP discovery | `php tools/snmp-poll.php` | Nightly |
 | VMware vCenter import | `php tools/vcenter-poll.php` | Nightly |

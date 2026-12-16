@@ -103,6 +103,9 @@ async function overview() {
     add(2, 'assets.read', `agent${ac.silent === 1 ? '' : 's'} silent for 7 days or more`, ac.silent, '#assets', 'Open', 'assets:silent');
   }
   add(2, 'collectors.read', `authorized collector${offline === 1 ? ' has' : 's have'} not reported in the last 15 minutes`, offline, '#collectors', 'Check', 'collectors:offline');
+  const att = d.attention || {};
+  add(1, 'compliance.read', `risk treatment${att.risks_overdue === 1 ? ' is' : 's are'} past the due date`, att.risks_overdue, '#risks', 'Review');
+  add(0, 'compliance.read', `incident${att.incidents_overdue === 1 ? ' is' : 's are'} past the 72-hour NPC notification deadline`, att.incidents_overdue, '#incidents', 'Act now');
   add(2, 'iso.read', `ISO 42001 control${k.iso_total - k.iso_passed === 1 ? '' : 's'} not yet met`, k.iso_total - k.iso_passed, '#iso', 'Open', 'iso:gaps');
   A.sort((a, b) => a.sev - b.sev);
   const SEV = [['var(--bad)', 'Act now'], ['var(--warn)', 'Review'], ['#94a3b8', 'Monitor']];
@@ -161,14 +164,14 @@ async function overview() {
   const foot = `<div class="small text-secondary d-flex flex-wrap gap-3"><span><i class="fa-solid fa-satellite me-1"></i>${c.online} of ${c.authorized} collectors online</span><span>${fmtN(t.events)} observed AI DNS events in 30 days</span><span>Last event ${fmtDT(t.last_event)}</span><a href="#collectors">Collectors</a><a href="#reports">Reports, exports and retention</a></div>`;
 
   $('#view').innerHTML = `<div class="d-flex flex-wrap justify-content-between align-items-end mb-3"><div><h5 class="mb-0">Dashboard</h5><div class="small text-secondary">${E(S.me.tenant?.name || '')} &middot; observed activity, last 30 days</div></div>
-      <button class="btn btn-sm btn-outline-secondary" id="dRefresh"><i class="fa-solid fa-rotate"></i> Refresh</button></div>` + DISCLAIMER + attention + kpis +
+      <button class="btn btn-sm btn-outline-secondary" id="dRefresh"><i class="fa-solid fa-rotate"></i> Refresh</button></div>` + DISCLAIMER + attention + kpis + '<div id="compTile"></div>' +
     (assetsPanel || adoptPanel ? `<div class="row g-3 mb-3">${assetsPanel}${adoptPanel}</div>` : '') + shadowPanel + foot;
   document.querySelectorAll('#view [data-preset]').forEach(a => a.addEventListener('click', () => { const [page, id] = a.dataset.preset.split(':'); S.preset = { page, id }; }));
   $('#dRefresh').onclick = async e => {   // spin the icon, dim the old figures, then the new ones animate in
     const b = e.currentTarget; b.disabled = true; b.querySelector('i').classList.add('fa-spin'); $('#view').classList.add('dash-busy');
     try { await overview(); } finally { $('#view').classList.remove('dash-busy'); }
   };
-  dashAnimate();
+  dashAnimate(); if (typeof complianceTile === 'function') complianceTile();
   document.querySelectorAll('[data-manage]').forEach(b => b.onclick = () => openServicePage(+b.dataset.manage));
 
   const days = [...new Set(d.trend.map(r => r.d))].sort();
@@ -434,6 +437,7 @@ async function guide() {
       ${feat('fa-magnifying-glass-chart', 'Domain Discovery', 'triage', 'New AI-looking domains found by collectors. Add to the register (as Shadow) or dismiss.')}
       ${feat('fa-scale-balanced', 'Governance &amp; Requests', 'policy', 'Policy catalogue and the staff request queue. Approving a request adds the tool to the register as Sanctioned.')}
       ${feat('fa-shield-halved', 'ISO 42001 Readiness', 'compliance', 'Annex A control register: compliant or not, with evidence, readiness score and tier, a printable report and an evidence export.')}
+      ${feat('fa-scale-balanced', 'Compliance (NIST, DPA)', 'compliance', 'NIST AI RMF, NIST CSF 2.0 and Data Privacy Act checklists with status, owner, evidence and review dates. A readiness aid, not legal advice.')}
       ${feat('fa-satellite-dish', 'Collectors &amp; Monitoring', 'operations', 'Authorize, suspend, revoke, rotate and delete collectors; set what is collected; open <i>Sysmon capabilities</i> for the events read, the JSON sent and a Sysmon config builder.')}
       ${feat('fa-sitemap', 'FQDNs &amp; registrars', 'registry', 'Second tab of AI Services &amp; DNS Registry: every hostname with its service, root domain, DNS registrar and purpose. Add, edit, import (CSV) or delete in modals.')}
       ${feat('fa-plug', 'SIEM &amp; Webhooks', 'operations', 'Send audit events, shadow-AI alerts and discovered domains to Splunk, syslog (CEF/JSON) or signed webhooks, or let your SIEM pull them with an API token.')}

@@ -31,7 +31,7 @@ final class ServiceRepo
         }
         foreach ($rows as &$r) {
             $r['domains'] = $dom[$r['id']] ?? [];
-            $r['risk_level'] = Risk::level((int)$r['risk_score']);
+            $r['risk_level'] = Risk::level((int)$r['risk_score'], $t);
             $r['data_sensitivity'] = Risk::SENSITIVITY[$r['data_class']] ?? 40;
             $r['in_inventory'] = self::inInventory($r);
         }

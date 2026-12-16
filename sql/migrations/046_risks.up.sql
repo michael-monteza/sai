@@ -1,0 +1,32 @@
+-- Risk register (Phase 4): AI, privacy and security risks with likelihood and impact (1 to 5), treatment, owner, due date and formal acceptance.
+-- The scoring method of the AI service risk score (weights and level bands) is kept in the settings table (keys risk_*), so nothing else changes here.
+CREATE TABLE IF NOT EXISTS risks (
+  id                  INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id           INT UNSIGNED NOT NULL,
+  reference           VARCHAR(20)  NOT NULL,
+  title               VARCHAR(150) NOT NULL,
+  description         VARCHAR(1000) NULL,
+  category            VARCHAR(40)  NOT NULL DEFAULT 'AI',
+  ai_service_id       INT UNSIGNED NULL,
+  likelihood          TINYINT UNSIGNED NOT NULL,
+  impact              TINYINT UNSIGNED NOT NULL,
+  treatment           ENUM('undecided','mitigate','accept','transfer','avoid') NOT NULL DEFAULT 'undecided',
+  treatment_plan      VARCHAR(500) NULL,
+  residual_likelihood TINYINT UNSIGNED NULL,
+  residual_impact     TINYINT UNSIGNED NULL,
+  status              ENUM('open','treating','accepted','closed') NOT NULL DEFAULT 'open',
+  owner               VARCHAR(100) NULL,
+  due_date            DATE NULL,
+  review_date         DATE NULL,
+  accepted_by         VARCHAR(100) NULL,
+  accepted_on         DATE NULL,
+  created_by          VARCHAR(100) NOT NULL,
+  created_at          DATETIME NOT NULL DEFAULT UTC_TIMESTAMP(),
+  updated_at          DATETIME NOT NULL DEFAULT UTC_TIMESTAMP(),
+  updated_by          VARCHAR(100) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_risk_ref (tenant_id, reference),
+  KEY idx_risk_status (tenant_id, status),
+  CONSTRAINT fk_risk_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_risk_service FOREIGN KEY (ai_service_id) REFERENCES ai_services(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

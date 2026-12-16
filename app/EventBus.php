@@ -14,6 +14,7 @@ final class EventBus
         'lifecycle.expiring' => 'A warranty, device end-of-life or OS / software end-of-support reached a new stage (30 / 90 / 180 days, or ended)',
         'contract.renewal' => 'A contract reached its renewal notice date, ends within 30 days, or ended without being renewed',
         'monitor.alert' => 'A health rule opened a new alert (silent device, low disk space, full subnet, failed scans)',
+        'privacy.incident' => 'A privacy or security incident was recorded, or its NPC notification deadline is within 24 hours or has passed',
         'usage.event' => 'Every observed AI usage event from collectors (high volume)',
     ];
     private static array $on = [];

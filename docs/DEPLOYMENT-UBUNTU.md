@@ -8,7 +8,7 @@ For Ubuntu 22.04 LTS or 24.04 LTS, Apache, MariaDB, PHP 8.2 or newer, HTTPS. Com
 
 - A server with 2 vCPU, 4 GB RAM and enough disk for the database (each monitored PC adds tens to thousands of DNS events a day; set retention).
 - A DNS name pointing at it, and ports 80 and 443 reachable from the admin network and the workstation subnets.
-- From the build machine: `saip-2.2.0.zip`, `SHA256SUMS-2.2.0.txt` (built by `php tools\make-release.php`).
+- From the build machine: `saip-2.3.0.zip`, `SHA256SUMS-2.3.0.txt` (built by `php tools\make-release.php`).
 
 ## 0b. Rule: do not disturb what is already on the server
 
@@ -203,14 +203,14 @@ If the database runs on another host, create the accounts for the web server's a
 From your Windows build machine:
 
 ```powershell
-scp dist\saip-2.2.0.zip dist\SHA256SUMS-2.2.0.txt youruser@argus.example.com:/tmp/
+scp dist\saip-2.3.0.zip dist\SHA256SUMS-2.3.0.txt youruser@argus.example.com:/tmp/
 ```
 
 On the server:
 
 ```bash
 cd /tmp
-grep saip-2.2.0.zip SHA256SUMS-2.2.0.txt | sha256sum -c -     # must print: saip-2.2.0.zip: OK
+grep saip-2.3.0.zip SHA256SUMS-2.3.0.txt | sha256sum -c -     # must print: saip-2.3.0.zip: OK
 ```
 
 ## 6. Put the files in place
@@ -222,7 +222,7 @@ Extract into an empty temporary folder first. Never extract straight into `/var/
 ```bash
 ls -d /var/www/argus 2>/dev/null && echo "EXISTS: choose another folder name" || echo free
 sudo mkdir -p /var/www /root/argus-unpack
-sudo unzip -q /tmp/saip-2.2.0.zip -d /root/argus-unpack
+sudo unzip -q /tmp/saip-2.3.0.zip -d /root/argus-unpack
 sudo mv /root/argus-unpack/saip /var/www/argus   # any unused folder name works
 sudo rmdir /root/argus-unpack
 sudo chown -R root:www-data /var/www/argus
@@ -343,6 +343,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 0 2 * * *    www-data php /var/www/argus/tools/purge.php                 >> /var/log/argus-jobs.log 2>&1
 30 2 * * 0   www-data php /var/www/argus/tools/refresh-ip-map.php         >> /var/log/argus-jobs.log 2>&1
 0 6 * * *    www-data php /var/www/argus/tools/lifecycle-alerts.php      >> /var/log/argus-jobs.log 2>&1
+0 * * * *    www-data php /var/www/argus/tools/incident-alerts.php       >> /var/log/argus-jobs.log 2>&1
+30 6 * * *   www-data php /var/www/argus/tools/compliance-snapshot.php   >> /var/log/argus-jobs.log 2>&1
 10 6 * * *   www-data php /var/www/argus/tools/contract-alerts.php       >> /var/log/argus-jobs.log 2>&1
 0 1 * * *    www-data php /var/www/argus/tools/snmp-poll.php             >> /var/log/argus-jobs.log 2>&1
 30 1 * * *   www-data php /var/www/argus/tools/vcenter-poll.php          >> /var/log/argus-jobs.log 2>&1
@@ -400,7 +402,7 @@ Use this when an earlier Argus (or SAIP) version already runs on the server. Set
 
 ```bash
 export DIR=/var/www/argus
-export NEW=2.2.0
+export NEW=2.3.0
 cd /tmp && grep saip-$NEW.zip SHA256SUMS-$NEW.txt | sha256sum -c -        # must print OK
 
 # 1. Know what is installed and how the app connects (no passwords are printed)
@@ -469,7 +471,7 @@ sudo chmod 750 $DIR/config
 sudo a2disconf argus-install && sudo systemctl reload apache2
 sudo mariadb -e "DROP USER 'argus_admin'@'localhost';"
 sudo rm -rf /root/argus-new /tmp/oldcfg
-sudo mariadb -e "SELECT COUNT(*) AS migrations FROM \`$DBNAME\`.schema_migrations"        # 42 after upgrading to 2.2.0
+sudo mariadb -e "SELECT COUNT(*) AS migrations FROM \`$DBNAME\`.schema_migrations"        # 47 after upgrading to 2.3.0
 sudo cat $DIR/config/installed.lock; echo
 ```
 
@@ -477,7 +479,7 @@ sudo cat $DIR/config/installed.lock; echo
 
 ```bash
 sudo cat /etc/cron.d/argus 2>/dev/null || echo "no /etc/cron.d/argus yet"
-grep -c "" /etc/cron.d/argus; grep -E "snmp-poll|vcenter-poll|monitor-run|contract-alerts|lifecycle-alerts" /etc/cron.d/argus
+grep -c "" /etc/cron.d/argus; grep -E "snmp-poll|vcenter-poll|monitor-run|contract-alerts|lifecycle-alerts|incident-alerts|compliance-snapshot" /etc/cron.d/argus
 ```
 
 **9. Verify.** Sign in; the sidebar should show **Argus** and the tagline; **Assets & Workstations**, **Network Discovery**, **VMware** (if you have the permission) and the new menu items load. Run the lock-down check from section 10 again (every line 403 or 404). Check `sudo tail -50 /var/log/apache2/argus-error.log` for errors.

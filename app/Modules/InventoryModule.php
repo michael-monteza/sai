@@ -44,7 +44,7 @@ final class InventoryModule extends Controller
                      training_exposure, vendor_risk, identity_risk, risk_score, owner, purpose, data_categories, lifecycle, source, website, created_by, updated_by)
                      VALUES (?,?,?,?,?, "unsanctioned", ?,?,?,?,?,?,?,?,?, "Shadow Usage Detected", "manual", ?,?,?)',
                 [$t, $name, $this->str($b, 'provider', 100) ?? 'Unknown', $domain, $this->str($b, 'category', 60) ?? 'Generative AI', $this->str($b, 'description', 500),
-                 $dc, $tr, $vr, $ir, Risk::score($dc, $tr, $vr, $ir, 0), $this->str($b, 'owner', 120) ?? 'Unassigned', $this->str($b, 'purpose', 500), $this->str($b, 'data_categories', 300),
+                 $dc, $tr, $vr, $ir, Risk::score($dc, $tr, $vr, $ir, 0, $t), $this->str($b, 'owner', 120) ?? 'Unassigned', $this->str($b, 'purpose', 500), $this->str($b, 'data_categories', 300),
                  $this->str($b, 'website', 255), $u, $u]);
             $id = Db::insertId();
             Db::run('INSERT INTO ai_domains (tenant_id, ai_service_id, domain, domain_type, created_by, updated_by) VALUES (?, ?, ?, "primary", ?, ?)', [$t, $id, $domain, $u, $u]);
@@ -117,7 +117,7 @@ final class InventoryModule extends Controller
                 $set['primary_domain'] = in_array($cur['primary_domain'], $list, true) ? $cur['primary_domain'] : $list[0];
             }
             $merged = $set + $cur;
-            $set['risk_score'] = Risk::score($merged['data_class'], (int)$merged['training_exposure'], (int)$merged['vendor_risk'], (int)$merged['identity_risk'], (int)$merged['usage_volume']);
+            $set['risk_score'] = Risk::score($merged['data_class'], (int)$merged['training_exposure'], (int)$merged['vendor_risk'], (int)$merged['identity_risk'], (int)$merged['usage_volume'], $t);
             $set['updated_at'] = gmdate('Y-m-d H:i:s');
             $set['updated_by'] = $u;
             $cols = implode(', ', array_map(static fn ($k) => "`$k` = ?", array_keys($set)));

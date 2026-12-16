@@ -157,7 +157,7 @@ Open **Downloads** (Integrations). *Download* gives the scripts with no key. *Do
 
 ### 6c-3. Module licence per company
 
-Platform administrators decide which modules each company may use: **Companies > Modules** (Assets & Workstations, Shadow AI, Services discovery, Governance & ISO 42001, Integrations, Security posture, Reports). A module that is off disappears from the menu and its API answers `403 module_not_licensed`; the data is kept. An optional last day switches the module off automatically. Existing and new companies start with every module on. Users, Companies, Audit Log, Settings and the dashboard are always on. Roles still apply on top: a user needs the module licensed **and** the role permission. The page also shows a read-only role-by-module table. Changes are audited (`tenant_modules_updated`).
+Platform administrators decide which modules each company may use: **Companies > Modules** (Assets & Workstations, Shadow AI, Services discovery, Governance & Compliance, Integrations, Security posture, Reports). A module that is off disappears from the menu and its API answers `403 module_not_licensed`; the data is kept. An optional last day switches the module off automatically. Existing and new companies start with every module on. Users, Companies, Audit Log, Settings and the dashboard are always on. Roles still apply on top: a user needs the module licensed **and** the role permission. The page also shows a read-only role-by-module table. Changes are audited (`tenant_modules_updated`).
 
 ### 6c-4. Asset types
 
@@ -276,7 +276,7 @@ The menu is grouped by what each page belongs to, so it lines up with the **modu
 | Security | Security Posture, Patches, Certificates, Exposed Ports, Privileged Services, Local Administrators | Security posture |
 | Monitoring | Health & Alerts, Collectors & Monitoring | Assets & Workstations |
 | Reports | Reports & Analytics, Report Builder, My Board | Reports |
-| Governance & Audit | Governance & Requests, ISO 42001 Readiness, Audit Log | Governance & ISO 42001 (Audit Log always on) |
+| Governance & Audit | Governance & Requests, ISO 42001 Readiness, Compliance (NIST, DPA), Privacy registers, Breach & incident register, Risk register, Evidence packs, Audit Log | Governance & Compliance (Audit Log always on) |
 | Integrations | SIEM & Webhooks, Downloads | Integrations |
 | Administration | User Management, Companies, Authentication | always on |
 
@@ -305,6 +305,64 @@ The address must be https on a private network address; public, loopback and lin
 
 With role collection switched on (Services discovery), the **roles scan** also lists the containers of a host where the `docker` command exists: name, state, image and published ports (`docker ps -a`). Nothing else is read: no environment variables, no `docker inspect`, no commands run inside containers. The containers appear on the host's asset record under **Operations > Containers**, and are replaced at every scan, so a container that is gone disappears. Containers are not assets of their own, because they come and go; the host is the asset. The scan runs as the account of the collector, which must be allowed to use Docker (for example a member of the docker-users group). Docker on Linux hosts is not covered, because the collector is a Windows PowerShell script.
 
+### 6c-24. Compliance readiness (NIST, ISO 42001, Data Privacy Act)
+
+**Governance & Audit > Compliance (NIST, DPA)** (permission `compliance.read`; changes need `compliance.write`, held by the IT administrator) shows readiness against three working checklists beside the ISO/IEC 42001 register: **NIST AI RMF 1.0** (Govern, Map, Measure, Manage), **NIST CSF 2.0** (Govern, Identify, Protect, Detect, Respond, Recover) and a **Philippine NPC / Data Privacy Act (RA 10173)** checklist. The same score appears as a row on the Dashboard.
+
+- **Status per control:** not started, partial, implemented or evidenced, with an owner, the evidence (required for *evidenced*), last review and next review dates, and notes. Score weights are 0, 40, 70 and 100 percent. A review date in the past, or evidence older than a year, is flagged. Every change is audit-logged.
+- **Platform facts:** where the product can support a control (policies, request decisions, AI register, classification, risk scores, collectors, asset coverage, audit log, retention) the line is shown beside it. It supports the answer; it never sets the status.
+- **Controller or processor:** chosen when a company is added (**Companies > Add company**, editable later) and shown on the Compliance page.
+- **Export:** **Export (CSV)** per framework, audit-logged.
+- **Limits:** the checklists are working summaries written in plain words, not the official texts, and this is not legal advice. The company's data protection officer or counsel must confirm the NPC wording, applicability (including registration and breach notification rules) and the current circulars. The product records and evidences; appointing a DPO, running privacy impact assessments and notifying the NPC remain the company's own tasks. Privacy impact assessments and vendors are kept in section 6c-25; the breach and incident register is section 6c-26 and the risk register is section 6c-27; evidence packs and snapshots are section 6c-28.
+- **Upgrade:** migration 043 adds the table `tenant_control_status` and the company column `privacy_role` (default controller). Nothing existing changes.
+
+### 6c-25. Privacy registers (Data Privacy Act)
+
+**Governance & Audit > Privacy registers** (same permissions as the Compliance page: `compliance.read` to view, `compliance.write` to edit) keeps the paperwork behind the NPC checklist. Three tabs:
+
+- **AI services:** for each AI service, whether it receives personal data, the types of data, whether any is sensitive, whose data it is, the purpose, the lawful basis, retention, whether data goes outside the Philippines (and where), the vendor, and the **privacy impact assessment** (status, date, outcome, reviewer, next review, reference). A service counts as handling personal data when you mark it so, or while its data class is Restricted / PII and you have not recorded otherwise. A completed assessment needs its date and a reference to the document; one past its review date is flagged overdue.
+- **Vendors:** the companies that process personal data for you, their country and the written agreement: none, requested, signed (with the date it was signed) or expired. A signed agreement past its end date counts as expired.
+- **Company:** the data protection officer's name and email, the NPC registration number and its renewal date. The officer's details are personal data: only people who can edit see them, and the audit log records that they changed but not the values.
+
+The tiles show personal-data services, those without a completed assessment, overdue reviews, services without a signed vendor agreement, and agreements expired or ending within 90 days. The same figures feed the NPC checklist (the "Platform" line on its controls) and one line on the Dashboard. Three reports are added under Reports: **Personal data in AI services**, **Privacy impact assessment status** and **Vendors and data processing agreements** (CSV, XLSX and JSON like the others; they need `compliance.read`). The registers record what the company states; they cannot see what data is actually sent to an AI service. Confirm what is required with the company's data protection officer or counsel.
+
+Upgrade: migration 044 adds two tables (`privacy_processors`, `privacy_profiles`); nothing existing changes. Setting up a company's role as controller or processor is under **Companies**.
+
+### 6c-26. Breach and incident register
+
+**Governance & Audit > Breach & incident register** records security incidents and personal data breaches (same permissions as the Compliance page). For each: kind, severity, when it occurred, was detected and **when the company became aware** (this starts the notification clock), people affected (a **count only**, never names or details), data categories, whether sensitive information was involved, the AI service involved, the decision on notifying the NPC and why, when the NPC and the affected individuals were notified, root cause and corrective actions. A timeline is kept automatically (recording, status changes, notices) and notes can be added.
+
+- **The clock:** the notice period is 72 hours from the time the company became aware, for a breach that needs notice. A personal data breach whose decision is still "not decided" is on the clock until the data protection officer decides; a plain security incident has no clock unless you mark notice as needed. The page shows time left, "due within 24 hours", "deadline passed", and "notified on time / late". The 72-hour period and when notice is needed are the data protection officer's and counsel's call: confirm them against the current NPC rules.
+- **Nothing is sent to the NPC.** The register is the record and the reminders. It rejects a notice dated before awareness, a "no notice needed" decision without a reason, and closing a breach before the decision, the NPC notification (if needed) and the root cause are recorded.
+- **Never deleted:** incidents are closed, not removed, and every change is audit-logged.
+- **Reminders:** the job `php tools/incident-alerts.php` (add `--dry-run` to preview) sends one `privacy.incident` event to your SIEM / webhooks when an open incident's deadline is within 24 hours and one when it has passed. Run it hourly (or at least daily). A past-deadline incident also appears in the Dashboard's **Needs attention** list and as a line in the compliance summary.
+- **Annual report:** **Annual report** shows counts for a calendar year (by the date the company became aware): breaches and incidents, severity, status, people affected, on-time and late notices, with a printable page and a sign-off line, plus **Export CSV**. It is a working summary, not an official NPC filing.
+- **Upgrade:** migration 045 adds two tables (`privacy_incidents`, `privacy_incident_events`); nothing existing changes.
+
+### 6c-27. Risk register and scoring method
+
+**Governance & Audit > Risk register** (same permissions as the Compliance page) has three tabs.
+
+- **Register:** each risk has a category, an optional AI service, **likelihood** and **impact** (1 to 5 each, so a score of 1 to 25), a treatment decision (mitigate, accept, transfer, avoid), a plan, owner, due date, and the **residual** likelihood and impact after treatment. Levels: low 1 to 4, medium 5 to 9, high 10 to 16, critical 17 to 25. A risk being treated needs a treatment, an owner and a due date. **Accepting** a risk needs the accept decision, who accepted it, the date and a review date. Closing needs a residual score. Treatments past their due date, acceptance reviews past their date and risks accepted at a high level are flagged, and overdue treatments appear in the Dashboard's **Needs attention** list. AI services scoring High or above with no open risk are offered as one-click starting points. Risks are closed, never deleted, and every change is audit-logged.
+- **Heat map:** open risks on a 5 by 5 grid, current (residual where set) or before treatment.
+- **Scoring method:** the 0 to 100 score of each AI service uses five weights (data sensitivity, training exposure, vendor, identity, usage; built-in 30, 20, 20, 15, 15, adding up to 100) and three level thresholds (built-in Medium from 25, High from 50, Critical from 75). A company can change them, add a note on why, and **Save and rescore**, which rescores every AI service and records the review date (flagged after a year). **Restore built-in method** returns the original values and scores; the built-in method uses the same arithmetic as before, so no existing score changes until you edit it. The choice of weights is a judgement for your risk owner: the platform records it.
+
+A **Risk register** report, a CSV export and a Dashboard line are included. Upgrade: migration 046 adds the table `risks`; the scoring method uses the existing settings table.
+
+### 6c-28. Evidence packs, snapshots and compliance reports
+
+**Governance & Audit > Evidence packs** (same permissions as the Compliance page) keeps frozen copies of the compliance position for audits and board reports.
+
+- **Snapshot:** **Take snapshot now** freezes the scores and every control answer of NIST AI RMF, NIST CSF 2.0 and the NPC checklist, the ISO 42001 register, the privacy, incident and risk summaries, the scoring method and the limitations, with the date, the Argus version and a **SHA-256 fingerprint**. A snapshot cannot be edited or deleted from the console. Opening it re-checks the fingerprint: a copy that no longer matches is marked and cannot be signed off. Nothing personal is stored: the data protection officer's details are left out and incidents and risks are counted, not listed.
+- **Sign-off:** a named reviewer (for example the data protection officer or compliance owner) can sign a snapshot **once**; the name, time and note are kept and audit-logged.
+- **Pack:** **Open pack** shows the snapshot as a printable document (cover with as-of date, version, role under the Data Privacy Act and fingerprint; summary; every control with status, owner, evidence and dates; ISO register; limitations; sign-off block) with **Print / Save as PDF**. **JSON** downloads the same content with the fingerprint for an auditor.
+- **Compare to now:** score movement and every control whose status changed since the snapshot.
+- **Trend:** the chart shows each framework's score across snapshots.
+- **Scheduled snapshots:** `php tools/compliance-snapshot.php` (add `--dry-run` to preview, `--force` to take one regardless) takes a snapshot for each company whose last scheduled one is older than 28 days. Run it daily or weekly. It never deletes anything.
+- **Compliance reports** (Reports menu, and usable as a base in the Report Builder): **Control status by framework**, **Control crosswalk to ISO 42001**, **Evidence freshness** (reviews overdue, evidence over a year old, evidence without a review date) and **Incident log**, joining the privacy, vendor and risk reports of the earlier sections. All need `compliance.read`.
+- **Limits:** a pack records what the company stated on that date. It is a readiness aid, not a certification, an audit opinion or legal advice; the data protection officer or counsel confirms the NPC content.
+- **Upgrade:** migration 047 adds the table `compliance_snapshots`.
+
 ### 6d. Managed baseline and deviations
 
 Open a device, then *Overview > Managed vs Discovered*. Use **Create baseline from the last scan** once per device (after confirming it is in its approved state), then adjust under **Edit managed values**. From then on every scan is compared with the baseline and any difference raises a deviation flag (device page, asset list, dashboard, audit trail and SIEM). To resolve a flag either restore the device, or, if the change was authorised, click **Accept discovered** and enter the change ticket number. Every baseline change needs a change reference and a reason and is kept in the change log; nothing the scanner reports can alter a managed value. Do not enter licence keys in the licensed software list, only the product, licence type and a contract or licence reference.
@@ -317,6 +375,8 @@ Open a device, then *Overview > Managed vs Discovered*. Use **Create baseline fr
 | SIEM/webhook dispatcher (retries) | `php C:\path\saip\tools\dispatch-integrations.php` | Every 1-5 minutes |
 | IP ownership map | `php C:\path\saip\tools\refresh-ip-map.php` | Weekly |
 | Warranty / end-of-life alerts | `php C:\path\saip\tools\lifecycle-alerts.php` | Daily |
+| Incident notification reminders | `php C:\path\saip\tools\incident-alerts.php` | Hourly (at least daily) |
+| Compliance evidence snapshots | `php C:\path\saip\tools\compliance-snapshot.php` | Daily or weekly (one per company every 28 days) |
 | Contract renewal reminders | `php C:\path\saip\tools\contract-alerts.php` | Daily |
 | SNMP discovery poll | `php C:\path\saip\tools\snmp-poll.php` (`--dry-run` lists answers only) | Nightly |
 | VMware vCenter import | `php C:\path\saip\tools\vcenter-poll.php` (`--dry-run` lists what is reported only) | Nightly |
