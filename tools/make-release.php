@@ -12,7 +12,7 @@ require __DIR__ . '/../app/Xlsx.php';
 $root = dirname(__DIR__);
 $version = trim((string)@file_get_contents($root . '/VERSION')) ?: '0.0.0';
 $skipDirs = ['dist', 'legacy', 'legacy-v1', 'tests', '.git', '.claude', '.mock-tmp'];
-$skipFiles = ['config/config.php', 'config/app.key', 'config/installed.lock', 'config/initial-admin.txt', 'sidebar-component.html'];
+$skipFiles = ['config/config.php', 'config/app.key', 'config/installed.lock', 'config/initial-admin.txt', 'sidebar-component.html', 'plan.md'];
 $files = [];
 $it = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), static function (SplFileInfo $f) use ($root, $skipDirs): bool {
     $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($root) + 1));

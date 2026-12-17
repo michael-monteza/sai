@@ -93,7 +93,7 @@ final class NetworkDiscoveryModule extends Controller
     {
         $ip = (string)$req->getAttribute('client_ip');
         $tok = preg_match('/^Bearer\s+(saip_net_[a-f0-9]{48})$/', $req->getHeaderLine('Authorization'), $m) ? $m[1] : null;
-        $row = $tok ? Db::one("SELECT id, tenant_id, name FROM api_tokens WHERE token_hash = ? AND revoked = 0 AND scope = 'network.discover'", [hash('sha256', $tok)]) : null;
+        $row = $tok ? Db::one("SELECT id, tenant_id, name FROM api_tokens WHERE token_hash = ? AND revoked = 0 AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP()) AND scope = 'network.discover'", [hash('sha256', $tok)]) : null;
         if (!$row) {
             RateLimiter::hit('authfail:' . $ip, (int)Config::get('limits.rate_auth_fail_ip', 30));
             throw new ApiException(401, 'unauthorized', 'A valid network discovery token is required.');

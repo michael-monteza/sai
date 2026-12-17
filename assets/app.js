@@ -2,7 +2,7 @@
 const TABS = { guide, overview, inventory, risk, workstations, assets: assetsView, review: reviewView, import: importView, lifecycle: lifecycleView, adoption, reports, registry, service: () => { const [, id, seg] = location.hash.slice(1).split('/'); return openService(+id, seg); }, fqdn: () => { S.regView = 'fqdn'; location.hash = '#registry'; }, discovery, governance, iso, collectors, integrations, audit, users, companies, authentication };
 
 async function boot() {
-  S.me = await api('GET', 'me'); S.csrf = S.me.csrf;
+  S.me = await api('GET', 'me'); S.csrf = S.me.csrf; trialBanner();
   const u = S.me.user;
   $('#userAvatar').textContent = (u.display_name || u.username).split(/[\s._-]+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
   $('#userName').textContent = u.display_name || u.username;
@@ -43,9 +43,11 @@ async function route() {
   try { await fn(); focusView(); } catch (e) { if (e.message !== 'signed out') $('#view').innerHTML = `<div class="alert alert-danger">${E(e.message)}</div>`; }
 }
 
+/** Sets a menu badge. The menu item is absent when its module is not licensed for the company, so a missing badge is normal. */
+function badge(id, v) { const e = document.getElementById(id); if (e) e.textContent = v; }
 function setBadges(d) {
-  $('#bShadow').textContent = d.kpi.shadow || ''; $('#bDisc').textContent = d.unknown_domains || '';
-  $('#bReq').textContent = d.pending_requests || ''; $('#bIso').textContent = d.kpi.iso_score + '%';
+  badge('bShadow', d.kpi.shadow || ''); badge('bDisc', d.unknown_domains || '');
+  badge('bReq', d.pending_requests || ''); badge('bIso', d.kpi.iso_score + '%');
 }
 
 /* ---------------- Executive dashboard ---------------- */
@@ -640,7 +642,7 @@ async function governance() {
 
 /* ---------------- ISO/IEC 42001 hub ---------------- */
 async function iso() {
-  const d = await api('GET', 'iso'); $('#bIso').textContent = d.score + '%';
+  const d = await api('GET', 'iso'); badge('bIso', d.score + '%');
   const gapsOnly = takePreset('iso') === 'gaps' || S.isoGaps; S.isoGaps = false;
   const groups = {}; d.controls.filter(c => !gapsOnly || !+c.compliant).forEach(c => (groups[c.domain] ||= []).push(c));
   $('#view').innerHTML = `<div class="card p-3 mb-3 d-flex flex-column flex-md-row justify-content-between gap-3" style="background:linear-gradient(90deg,#fff,#eef0ff)"><div>
@@ -683,3 +685,14 @@ async function report(d) {
 
 
 boot().catch(e => { if (e.message !== "signed out") document.getElementById("view").innerHTML = `<div class="alert alert-danger">${E(e.message)}</div>`; });
+
+/** Trial banner above the page: days left, the limits used, and a warning colour at 14, 7 and 1 days. Shown to every user of a company on a trial licence. */
+function trialBanner() {
+  const t = S.me && S.me.trial; if (!t) return;
+  const old = document.getElementById('trialBanner'); if (old) old.remove();
+  const gone = t.state === 'expired', cls = gone ? 'alert-danger' : t.warn ? (t.warn <= 1 ? 'alert-danger' : 'alert-warning') : 'alert-info';
+  const lim = Object.entries(t.limits || {}).map(([k, v]) => `${E(k.replace('_', ' '))} ${v.used}/${v.limit}`).join(' &middot; ');
+  const d = document.createElement('div'); d.id = 'trialBanner'; d.className = 'alert ' + cls + ' py-2 px-3 mb-0 small rounded-0 text-center';
+  d.innerHTML = `<i class="fa-solid fa-hourglass-half me-1"></i><b>Trial</b> &mdash; ` + (gone ? (t.after_expiry === 'read_only' ? 'ended: your data is read-only and can be exported' : 'ended') : `${t.days_left === null ? 'no end date' : t.days_left + ' day' + (t.days_left === 1 ? '' : 's') + ' left'}`) + (lim ? ' &middot; ' + lim : '') + (t.extended ? ' &middot; extended once' : '');
+  const main = document.getElementById('view'); if (main) main.parentNode.insertBefore(d, main);
+}

@@ -160,6 +160,7 @@ $ico = static fn (string $id, string $cls = 'i'): string => '<svg class="' . $cl
         <div class="avatar" id="userAvatar" aria-hidden="true">?</div>
         <div class="who lbl"><b id="userName"></b><span id="userRole"></span><span id="tenantName"></span><span id="tzNote"></span></div>
         <a class="pf-btn" href="#guide" data-tab="guide" title="Getting Started" aria-label="Getting Started"><?= $ico('help') ?></a>
+        <a class="pf-btn" href="#f/security" title="Two-step sign-in and sessions" aria-label="Two-step sign-in and sessions"><i class="fa-solid fa-shield-halved"></i></a>
         <button class="pf-btn" id="btnPassword" type="button" title="Change password" aria-label="Change password"><?= $ico('key') ?></button>
         <form method="post" action="<?= $base ?>/logout" class="m-0"><input type="hidden" name="csrf" value="<?= $e($csrf) ?>">
           <button class="pf-btn" title="Sign out" aria-label="Sign out"><?= $ico('logout') ?></button></form>

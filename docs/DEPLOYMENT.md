@@ -2,15 +2,15 @@
 
 *See everything. Miss nothing.*
 
-Version 2.3.0. This is the short, ordered procedure. The reasons and the day-to-day operation are in `AdminGuide-README.md` (section numbers below point there).
+Version 2.4.0. This is the short, ordered procedure. The reasons and the day-to-day operation are in `AdminGuide-README.md` (section numbers below point there).
 
 ## 1. Packages
 
 | Package | File | Used for |
 |---|---|---|
-| Server | `dist/saip-2.3.0.zip` | The web application, with `vendor/`. Extract on the web server. |
-| Collector (offline) | `dist/SaipCollector-2.3.0.zip` | Scripts for workstations when you deploy by GPO, Intune or a file share. |
-| Checksums | `dist/SHA256SUMS-2.3.0.txt` | Proves the copy on the server is the one that was built. |
+| Server | `dist/saip-2.4.0.zip` | The web application, with `vendor/`. Extract on the web server. |
+| Collector (offline) | `dist/SaipCollector-2.4.0.zip` | Scripts for workstations when you deploy by GPO, Intune or a file share. |
+| Checksums | `dist/SHA256SUMS-2.4.0.txt` | Proves the copy on the server is the one that was built. |
 
 The console also builds a collector package with the server's address already filled in (**Collectors & Monitoring > Download collector package**, or **Downloads > Download, ready to connect**). Prefer that one when workstations can reach the console; use the offline package only when you must edit `collector.config.json` yourself.
 
@@ -24,7 +24,7 @@ Needs PHP 8.2+ with Composer dependencies already installed in `vendor/`.
 cd C:\xampp\htdocs\2026\saip
 php tests\run.php http://localhost:81/2026/saip   # against a staging copy, never production: expect "0 failed"
 php tools\make-release.php                        # builds the three files above in dist\
-Get-Content dist\SHA256SUMS-2.3.0.txt
+Get-Content dist\SHA256SUMS-2.4.0.txt
 ```
 
 Release checklist: `VERSION` holds the number you are shipping; the suite shows 0 failed; the sums file was produced by this build; the zip has no `config.php`, `app.key` or `.mock-tmp`.
@@ -36,10 +36,10 @@ Release checklist: `VERSION` holds the number you are shipping; the suite shows 
 3. Copy the three files to the server, then verify them:
 
 ```powershell
-Get-FileHash saip-2.3.0.zip -Algorithm SHA256        # must equal the line in SHA256SUMS-2.3.0.txt
+Get-FileHash saip-2.4.0.zip -Algorithm SHA256        # must equal the line in SHA256SUMS-2.4.0.txt
 ```
 ```bash
-sha256sum -c SHA256SUMS-2.3.0.txt
+sha256sum -c SHA256SUMS-2.4.0.txt
 ```
 
 ## 4. Fresh installation
@@ -112,6 +112,8 @@ Optional collector features (Docker containers, server roles) need no extra pack
 7. Repeat the checks in section 5. Redeploy the collector package only when the release notes say the collector changed (2.2.0 added hardware and software inventory, Docker containers and server roles).
 
 Releases only add numbered migrations in `sql/migrations`; any older version upgrades straight to the newest.
+
+**Rehearse first.** On a staging copy (or the same server), run `php tools/upgrade-rehearsal.php --from=NNN --yes`, where NNN is the first migration of the release. It copies the live database into a temporary `saip_rehearsal` database (the live one is only read), rolls the release's migrations back, applies them again, checks that older tables kept their rows and that the schema is identical afterwards, then drops the copy. It needs `mysqldump` and `mysql` (set `MYSQLDUMP` and `MYSQL` when they are not on the PATH). A rollback drops the data held in the tables a release created, so take a backup before any real rollback.
 
 ## 9. Rollback
 

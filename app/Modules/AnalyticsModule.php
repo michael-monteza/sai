@@ -47,7 +47,7 @@ final class AnalyticsModule extends Controller
                 'critical' => $byLevel['Critical'], 'high' => $byLevel['High'], 'sensitive_active' => $sensitive,
                 'iso_score' => $iso['score'], 'iso_tier' => $iso['tier'], 'iso_passed' => $iso['passed'], 'iso_total' => $iso['total']],
             'asset_coverage' => \Saip\Assets::coverage($t),
-            'attention' => self::attention($t, \Saip\Security\Rbac::can((string)$this->user($req)['role'], 'assets.security.read'), \Saip\Security\Rbac::can((string)$this->user($req)['role'], 'assets.identity.read')),
+            'attention' => self::attention($t, \Saip\Security\Rbac::can((string)$this->user($req)['role'], 'assets.security.read') && \Saip\Licensing::moduleOn($t, 'detail_security'), \Saip\Security\Rbac::can((string)$this->user($req)['role'], 'assets.identity.read') && \Saip\Licensing::moduleOn($t, 'detail_accounts')),
             'asset_status' => self::assetStatus($t),
             'asset_types' => (\Saip\Security\Rbac::can((string)$this->user($req)['role'], 'assets.read') && \Saip\Licensing::allows($t, 'assets.read')) ? \Saip\AssetTypes::catalog($t) : null,
             'review_conflicts' => count(\Saip\Assets::proposals($t)),

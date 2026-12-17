@@ -108,6 +108,9 @@ final class AssetInventory
     public static function store(int $tenant, int $assetId, array $n, string $source): array
     {
         $sys = $n['system']; $now = gmdate('Y-m-d H:i:s'); $scanned = $n['scanned'] ?? null;
+        // Only categories the licence covers are stored. What is already stored for the others is kept untouched (never wiped), it is just not updated.
+        $lic = Licensing::scanCategories($tenant);
+        if (array_diff(self::CATEGORIES, $lic)) $scanned = $scanned === null ? $lic : array_values(array_intersect($scanned, $lic));   // everything licensed: behave exactly as before
         $has = static fn (string $c): bool => $scanned === null || in_array($c, $scanned, true);
         $pdo = Db::pdo(); $pdo->beginTransaction();
         try {
@@ -194,18 +197,20 @@ final class AssetInventory
     /** @return array<string,mixed> everything stored for one asset of the company */
     public static function get(int $tenant, int $assetId, bool $security = true, bool $identity = true): array
     {
-        $hw = Db::one('SELECT h.*, a.manufacturer, a.model FROM asset_hardware h JOIN assets a ON a.id = h.asset_id WHERE h.asset_id = ? AND h.tenant_id = ?', [$assetId, $tenant]);
+        $on = static fn (string $m): bool => Licensing::moduleOn($tenant, $m);   // detail modules: stored data of an unlicensed module is kept but not shown
+        $kindModule = ['disk' => 'detail_hardware', 'network' => 'detail_connections', 'bitlocker' => 'detail_security', 'antivirus' => 'detail_security', 'firewall' => 'detail_security', 'port' => 'detail_security', 'local_admin' => 'detail_accounts'];
+        $hw = !$on('detail_hardware') ? null : Db::one('SELECT h.*, a.manufacturer, a.model FROM asset_hardware h JOIN assets a ON a.id = h.asset_id WHERE h.asset_id = ? AND h.tenant_id = ?', [$assetId, $tenant]);
         $items = [];
-        foreach (Db::all('SELECT kind, name, detail FROM asset_inventory_items WHERE asset_id = ? ORDER BY kind, name', [$assetId]) as $r) if (($security || !in_array($r['kind'], ['port'], true)) && ($identity || $r['kind'] !== 'local_admin')) $items[$r['kind']][] = ['name' => $r['name'], 'detail' => json_decode((string)$r['detail'], true) ?: []];
+        foreach (Db::all('SELECT kind, name, detail FROM asset_inventory_items WHERE asset_id = ? ORDER BY kind, name', [$assetId]) as $r) if ($on($kindModule[$r['kind']] ?? 'asset_discovery') && ($security || !in_array($r['kind'], ['port'], true)) && ($identity || $r['kind'] !== 'local_admin')) $items[$r['kind']][] = ['name' => $r['name'], 'detail' => json_decode((string)$r['detail'], true) ?: []];
         return [
             'hardware' => $hw ?: null,
-            'software' => Db::all('SELECT name, version, publisher, install_date, is_active, first_seen, last_seen FROM asset_software WHERE asset_id = ? AND tenant_id = ? ORDER BY is_active DESC, name LIMIT 3000', [$assetId, $tenant]),
-            'patches' => Db::all('SELECT hotfix_id, description, installed_on, is_active FROM asset_patches WHERE asset_id = ? ORDER BY is_active DESC, installed_on DESC, hotfix_id LIMIT 1500', [$assetId]),
+            'software' => !$on('detail_software') ? [] : Db::all('SELECT name, version, publisher, install_date, is_active, first_seen, last_seen FROM asset_software WHERE asset_id = ? AND tenant_id = ? ORDER BY is_active DESC, name LIMIT 3000', [$assetId, $tenant]),
+            'patches' => !$on('detail_security') ? [] : Db::all('SELECT hotfix_id, description, installed_on, is_active FROM asset_patches WHERE asset_id = ? ORDER BY is_active DESC, installed_on DESC, hotfix_id LIMIT 1500', [$assetId]),
             'items' => $items,
             // Services (with the account they run as) and certificates are security detail: only for roles holding assets.security.read.
-            'services' => $security ? Db::all('SELECT name, display_name, state, start_mode, run_as, is_active, first_seen, last_seen FROM asset_services WHERE asset_id = ? AND tenant_id = ? ORDER BY is_active DESC, name LIMIT 1500', [$assetId, $tenant]) : [],
-            'certificates' => $security ? Db::all('SELECT thumbprint, store, subject, issuer, not_before, not_after, key_size, self_signed, is_active, DATEDIFF(not_after, CURDATE()) AS days_left FROM asset_certificates WHERE asset_id = ? AND tenant_id = ? ORDER BY is_active DESC, (not_after IS NULL), not_after LIMIT 500', [$assetId, $tenant]) : [],
-            'containers' => Db::all("SELECT name, detail, last_seen FROM asset_roles WHERE asset_id = ? AND tenant_id = ? AND kind = 'container' ORDER BY name", [$assetId, $tenant]),
+            'services' => $security && $on('detail_services') ? Db::all('SELECT name, display_name, state, start_mode, run_as, is_active, first_seen, last_seen FROM asset_services WHERE asset_id = ? AND tenant_id = ? ORDER BY is_active DESC, name LIMIT 1500', [$assetId, $tenant]) : [],
+            'certificates' => $security && $on('detail_security') ? Db::all('SELECT thumbprint, store, subject, issuer, not_before, not_after, key_size, self_signed, is_active, DATEDIFF(not_after, CURDATE()) AS days_left FROM asset_certificates WHERE asset_id = ? AND tenant_id = ? ORDER BY is_active DESC, (not_after IS NULL), not_after LIMIT 500', [$assetId, $tenant]) : [],
+            'containers' => !$on('detail_services') ? [] : Db::all("SELECT name, detail, last_seen FROM asset_roles WHERE asset_id = ? AND tenant_id = ? AND kind = 'container' ORDER BY name", [$assetId, $tenant]),
             'scan_status' => Db::all('SELECT category, status, items, reason, last_run_at, last_ok_at FROM asset_scan_status WHERE asset_id = ? ORDER BY category', [$assetId]),
             'scan_runs' => Db::all('SELECT agent_type, agent_version, preset, status, items, duration_ms, received_at FROM asset_scan_runs WHERE tenant_id = ? AND asset_id = ? ORDER BY id DESC LIMIT 15', [$tenant, $assetId]),
         ];

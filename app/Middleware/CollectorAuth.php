@@ -27,6 +27,16 @@ final class CollectorAuth implements MiddlewareInterface
         if (!$c || !hash_equals($c['api_key_hash'], self::hashKey($key))) $fail();
         if (in_array($c['status'], ['suspended', 'revoked'], true)) throw new ApiException(403, 'collector_' . $c['status'], 'This collector is ' . $c['status'] . '.');
         if ($c['status'] !== 'authorized') throw new ApiException(403, 'collector_pending', 'Collector is awaiting administrator authorization.');
+        $t = Db::one('SELECT company_marker, agent_ip_allowlist FROM tenants WHERE id = ?', [$c['tenant_id']]);
+        if ($t && !\Saip\Security\Auth::ipAllowed($t['agent_ip_allowlist'], $ip)) {
+            \Saip\Audit::log('system:collector', 'agent_ip_not_allowed', $c['collector_uuid'], ['ip' => $ip, 'computer_name' => $c['computer_name']], (int)$c['tenant_id']);
+            throw new ApiException(403, 'agent_ip_not_allowed', 'This network address is not allowed to report for this company.');
+        }
+        $marker = $req->getHeaderLine('X-SAIP-Company');   // sent by agents from 2.4.0; older agents do not send it
+        if ($marker !== '' && $t && $t['company_marker'] && !hash_equals((string)$t['company_marker'], $marker)) {
+            \Saip\Audit::log('system:collector', 'company_marker_mismatch', $c['collector_uuid'], ['ip' => $ip, 'computer_name' => $c['computer_name']], (int)$c['tenant_id']);
+            throw new ApiException(403, 'company_mismatch', 'This agent does not belong to the company it is reporting to.');
+        }
         RateLimiter::hit('collector:' . $c['id'], (int)Config::get('limits.rate_collector', 120));
         Db::run('UPDATE collectors SET last_seen = UTC_TIMESTAMP() WHERE id = ?', [$c['id']]);
         return $next->handle($req->withAttribute('collector', $c));

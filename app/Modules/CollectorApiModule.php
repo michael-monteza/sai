@@ -29,11 +29,24 @@ final class CollectorApiModule extends Controller
     {
         $ip = (string)$req->getAttribute('client_ip');
         RateLimiter::hit('register:' . $ip, (int)Config::get('limits.rate_register_ip', 10));
-        $given = $req->getHeaderLine('X-Enrollment-Key');
-        $tenant = $given === '' ? null : Db::one("SELECT id, name FROM tenants WHERE enrollment_key_hash = ? AND status = 'active'", [hash('sha256', $given)]);
+        $given = $req->getHeaderLine('X-Enrollment-Key'); $token = null; $via = 'legacy_key';
+        if (str_starts_with($given, 'saip_enr_')) {   // short-lived token: one company, expires, limited uses, optionally tied to one machine
+            $token = Db::one('SELECT * FROM enrollment_tokens WHERE token_hash = ? AND revoked = 0 AND expires_at > UTC_TIMESTAMP() AND uses < max_uses', [hash('sha256', $given)]);
+            $tenant = $token ? Db::one("SELECT * FROM tenants WHERE id = ? AND status = 'active'", [$token['tenant_id']]) : null; $via = 'token';
+        } else {
+            $tenant = $given === '' ? null : Db::one("SELECT * FROM tenants WHERE enrollment_key_hash = ? AND status = 'active'", [hash('sha256', $given)]);
+            if ($tenant && (!(int)$tenant['legacy_key_enabled'] || ($tenant['legacy_key_until'] && strtotime($tenant['legacy_key_until'] . ' UTC') < time()))) {
+                Audit::log('system:register', 'enrollment_refused', null, ['reason' => 'company key switched off', 'ip' => $ip], (int)$tenant['id']);
+                $tenant = null;
+            }
+        }
         if (!$tenant) {
             RateLimiter::hit('authfail:' . $ip, (int)Config::get('limits.rate_auth_fail_ip', 30));
             throw new ApiException(401, 'unauthorized', 'Invalid enrollment key.');
+        }
+        if (!\Saip\Security\Auth::ipAllowed($tenant['agent_ip_allowlist'], $ip)) {
+            Audit::log('system:register', 'enrollment_refused', null, ['reason' => 'network address not allowed', 'ip' => $ip], (int)$tenant['id']);
+            throw new ApiException(403, 'agent_ip_not_allowed', 'This network address is not allowed to enrol agents for this company.');
         }
         $b = $this->body($req);
         $name = Validator::computerName($b['computer_name'] ?? null);
@@ -51,17 +64,38 @@ final class CollectorApiModule extends Controller
         if (Db::val('SELECT id FROM collectors WHERE collector_uuid = ?', [$uuid])) {
             throw new ApiException(409, 'already_registered', 'This collector is already registered. Ask an administrator to rotate its credential.');
         }
+        if ($token) {
+            $bad = ($token['bind_hostname'] && strcasecmp((string)$token['bind_hostname'], (string)$name) !== 0) || ($token['bind_serial'] && strcasecmp((string)$token['bind_serial'], (string)$serial) !== 0) || ($token['bind_guid'] && strcasecmp((string)$token['bind_guid'], (string)$guid) !== 0);
+            if ($bad) { Audit::log('system:register', 'enrollment_refused', $uuid, ['reason' => 'token is tied to another machine', 'token' => $token['name'], 'computer_name' => $name, 'ip' => $ip], (int)$tenant['id']); throw new ApiException(403, 'token_bound', 'This enrollment token is tied to another machine.'); }
+        }
+        \Saip\Licence::assertCount((int)$tenant['id'], 'collectors', (int)Db::val("SELECT COUNT(*) FROM collectors WHERE tenant_id = ? AND status <> 'revoked'", [$tenant['id']]), 1, 'agents');
         $key = CollectorAuth::newApiKey();
-        $status = Config::get('auto_authorize', false) ? 'authorized' : 'pending';
-        Db::run('INSERT INTO collectors (tenant_id, computer_name, mac_address, serial_number, machine_guid, collector_uuid, api_key_hash, status, collector_version, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
-            [$tenant['id'], $name, $mac, $serial, $guid, $uuid, CollectorAuth::hashKey($key), $status, $ver]);
+        $status = Config::get('auto_authorize', false) && !(int)$tenant['force_approval'] ? 'authorized' : 'pending';
+        $dup = $guid !== null && Db::val("SELECT 1 FROM collectors WHERE tenant_id = ? AND machine_guid = ? AND status <> 'revoked'", [$tenant['id'], $guid]);
+        if ($dup) { $status = 'pending'; Audit::log('system:register', 'enrollment_duplicate_machine', $uuid, ['computer_name' => $name, 'ip' => $ip, 'machine_guid' => $guid], (int)$tenant['id']); }
+        if ($token) {
+            if (Db::run('UPDATE enrollment_tokens SET uses = uses + 1 WHERE id = ? AND uses < max_uses AND revoked = 0 AND expires_at > UTC_TIMESTAMP()', [$token['id']]) < 1) throw new ApiException(401, 'unauthorized', 'Invalid enrollment key.');
+        }
+        $build = isset($b['package_build']) && is_string($b['package_build']) && preg_match('/^[A-Za-z0-9._-]{1,40}$/', $b['package_build']) ? $b['package_build'] : null;
+        Db::run('INSERT INTO collectors (tenant_id, computer_name, mac_address, serial_number, machine_guid, collector_uuid, api_key_hash, status, collector_version, last_seen, enrolled_via, enrollment_token_id, package_build, enrolled_ip, approved_by, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?, ?, ?, ?, ?)',
+            [$tenant['id'], $name, $mac, $serial, $guid, $uuid, CollectorAuth::hashKey($key), $status, $ver, $via, $token['id'] ?? null, $build, $ip, $status === 'authorized' ? 'auto' : null, $status === 'authorized' ? gmdate('Y-m-d H:i:s') : null]);
+        if ((int)Db::val("SELECT COUNT(*) FROM collectors WHERE tenant_id = ? AND registered_at > UTC_TIMESTAMP() - INTERVAL 1 HOUR", [$tenant['id']]) === (int)Config::get('limits.enroll_spike_per_hour', 20)) {
+            Audit::log('system:register', 'enrollment_spike', null, ['per_hour' => (int)Config::get('limits.enroll_spike_per_hour', 20), 'ip' => $ip], (int)$tenant['id']);
+        }
         Assets::ensureForCollector(Db::insertId());
         Audit::log('system:register', 'collector_registered', $uuid, ['computer_name' => $name, 'status' => $status], (int)$tenant['id']);
         return $this->json($res, [
-            'status' => $status, 'company' => $tenant['name'], 'collector_uuid' => $uuid,
+            'status' => $status, 'company' => $tenant['name'], 'collector_uuid' => $uuid, 'company_marker' => $this->marker((int)$tenant['id']),
             'api_key' => $key,   // shown ONCE; only its hash is stored
             'message' => $status === 'pending' ? 'Registered. Awaiting administrator authorization.' : 'Registered and authorized.',
         ], 201);
+    }
+
+    private function marker(int $t): string
+    {
+        $m = Db::val('SELECT company_marker FROM tenants WHERE id = ?', [$t]);
+        if (!$m) { $m = substr(bin2hex(random_bytes(12)), 0, 24); Db::run('UPDATE tenants SET company_marker = ? WHERE id = ?', [$m, $t]); }
+        return (string)$m;
     }
 
     public function heartbeat(Request $req, Response $res): Response
@@ -82,7 +116,7 @@ final class CollectorApiModule extends Controller
             [$ver, $cfg, $spool, $failed, $err, $ip, $serial, $guid, $c['id']]);
         Assets::ensureForCollector((int)$c['id']);   // agents registered before the asset register existed get their asset here
         $scan = Db::val('SELECT scan_requested_at FROM collectors WHERE id = ?', [$c['id']]) !== null;   // "Scan now" from the console
-        return $this->json($res, ['status' => 'ok', 'server_time_utc' => gmdate('Y-m-d\TH:i:s\Z'), 'config_version' => DomainRegistry::version((int)$c['tenant_id']), 'scan_requested' => $scan]);
+        return $this->json($res, ['status' => 'ok', 'server_time_utc' => gmdate('Y-m-d\TH:i:s\Z'), 'config_version' => DomainRegistry::version((int)$c['tenant_id']), 'scan_requested' => $scan, 'min_version' => (string)Config::get('min_collector_version', '2.0.0'), 'outdated' => version_compare((string)$ver, (string)Config::get('min_collector_version', '2.0.0'), '<'), 'scan_categories' => \Saip\Licensing::scanCategories((int)$c['tenant_id'])]);
     }
 
     /** Daily hardware/software snapshot from the collector. It always belongs to the asset of the calling collector. */
@@ -106,7 +140,7 @@ final class CollectorApiModule extends Controller
     {
         $ip = (string)$req->getAttribute('client_ip');
         $tok = preg_match('/^Bearer\s+(saip_inv_[a-f0-9]{48})$/', $req->getHeaderLine('Authorization'), $m) ? $m[1] : null;
-        $row = $tok ? Db::one("SELECT id, tenant_id, name FROM api_tokens WHERE token_hash = ? AND revoked = 0 AND scope = 'inventory.upload'", [hash('sha256', $tok)]) : null;
+        $row = $tok ? Db::one("SELECT id, tenant_id, name FROM api_tokens WHERE token_hash = ? AND revoked = 0 AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP()) AND scope = 'inventory.upload'", [hash('sha256', $tok)]) : null;
         if (!$row) {
             RateLimiter::hit('authfail:' . $ip, (int)Config::get('limits.rate_auth_fail_ip', 30));
             throw new ApiException(401, 'unauthorized', 'A valid inventory upload token is required.');

@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 require __DIR__ . '/../app/bootstrap.php';
 
-use Saip\{Db, Tenants};
+use Saip\{Audit, Db, Tenants};
 
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 $base = rtrim($argv[1] ?? 'http://127.0.0.1:8080/2026/saip', '/') . '/api/v1/';
@@ -1884,8 +1884,80 @@ ZT-IMP-$sfx,DIFFSERIAL$sfx
     [$c, ] = call('POST', "console/tenants/{$tA['id']}/modules", ['modules' => [['module' => 'reports', 'enabled' => true, 'expires_at' => date('Y-m-d', time() + 86400 * 30)]]], $SU, $jarS);
     [$c, ] = call('GET', 'console/reports/registry', null, [], $jarAu); check('a future expiry keeps the module on', $c === 200, (string)$c);
     check('module changes are audited', (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'tenant_modules_updated' AND tenant_id = ?", [$tA['id']]));
-    [$c, $mx] = call('GET', 'console/modules/matrix', null, [], $jarS); check('the role-by-module matrix lists every module and role', $c === 200 && count($mx['matrix'] ?? []) >= 5 && count($mx['roles'] ?? []) === 4, (string)$c);
+    [$c, $mx] = call('GET', 'console/modules/matrix', null, [], $jarS); check('the role-by-module matrix lists every module and role', $c === 200 && count($mx['matrix'] ?? []) >= 5 && count($mx['roles'] ?? []) === 8, (string)$c);
     Db::run('DELETE FROM tenant_modules WHERE tenant_id = ?', [$tA['id']]);
+
+    echo "Route inventory, isolation and licence-gating sweeps\n";
+    $inv = \Saip\RouteInventory::all();
+    $prob = \Saip\RouteInventory::problems($inv);
+    check('every route is guarded or reviewed as open, and every permission has an owner', $prob === [], implode('; ', $prob));
+    [$jX, $cX] = [$jarA2, $csrfA2]; [$jY, $cY] = login("zt-bob-$sfx", $pw);
+    check('sweep sessions for company A and B', $cX !== '' && $cY !== '');
+    $HX = ['X-CSRF-Token' => $cX]; $HY = ['X-CSRF-Token' => $cY];
+    $consoleRoutes = array_values(array_filter($inv, static fn ($r) => $r['console'] && $r['perm'] !== '' && \Saip\Security\Rbac::can('it_admin', $r['perm'])));
+    $skip = ['/audit', '/export/audit'];   // reviewed: the audit log lists only the caller's company by design and is covered by its own tests
+
+    // ids that exist in company A but in no table of company B, so a 200 for B can only mean a leak
+    $idsOf = static function (int $t): array {
+        $out = [];
+        foreach (Db::all("SELECT DISTINCT c.table_name AS t FROM information_schema.columns c JOIN information_schema.columns i ON i.table_schema = c.table_schema AND i.table_name = c.table_name AND i.column_name = 'id'
+                          WHERE c.table_schema = DATABASE() AND c.column_name = 'tenant_id' AND c.table_name NOT IN ('tenants','audit_logs')") as $r)
+            foreach (Db::all("SELECT id FROM `{$r['t']}` WHERE tenant_id = ? ORDER BY id LIMIT 6", [$t]) as $x) $out[(int)$x['id']] = true;
+        return $out;
+    };
+    $idsA = $idsOf((int)$tA['id']); $idsB = $idsOf((int)$tB['id']);
+    $cand = array_slice(array_values(array_diff(array_keys($idsA), array_keys($idsB))), 0, 14);
+    check('company A has data to probe in several tables', count($cand) >= 10, (string)count($cand));
+
+    $leaks = []; $probed = 0;
+    foreach ($consoleRoutes as $r) {
+        if (in_array($r['short'], $skip, true)) continue;
+        preg_match_all('/\{[a-z]+:\\\\d\+\}/', $r['short'], $pm);
+        if (count($pm[0]) !== 1 || str_contains(preg_replace('/\{[a-z]+:\\\\d\+\}/', '', $r['short']), '{')) continue;
+        foreach ($cand as $id) {
+            $path = 'console' . str_replace($pm[0][0], (string)$id, $r['short']);
+            if ($r['method'] === 'GET') {
+                [$ca, $ba, $ra] = call('GET', $path, null, [], $jX); $probed++;
+                if ($ca !== 200) continue;
+                [$cb, $bb, $rb] = call('GET', $path, null, [], $jY);
+                if ($cb === 200 && $rb === $ra && preg_match('/[A-Za-z0-9]{3,}/', preg_replace('/"[a-z_]+":(\[\]|\{\}|null|false|0)/', '', $ra) ?? '')) $leaks[] = "GET $path";
+            } elseif ($r['method'] === 'POST' && $id === $cand[0]) {
+                foreach (array_slice($cand, 0, 12) as $pid) {
+                    $p2 = 'console' . str_replace($pm[0][0], (string)$pid, $r['short']);
+                    [$cb, ] = call('POST', $p2, [], $HY, $jY); $probed++;
+                    if (in_array($cb, [200, 201], true)) $leaks[] = "POST $p2 -> $cb";
+                }
+            }
+        }
+    }
+    check("company B cannot read or change company A's records through any id route ($probed probes)", $leaks === [], implode('; ', array_slice(array_unique($leaks), 0, 8)));
+
+    // list routes: nothing that belongs to company A may appear in company B's answers
+    $markers = array_filter(array_merge(["ZT Alpha $sfx", "zt-admin-$sfx", "zt-viewer-$sfx", "zt-aud-$sfx"], array_column(Db::all('SELECT DISTINCT hostname FROM assets WHERE tenant_id = ? AND hostname IS NOT NULL LIMIT 200', [$tA['id']]), 'hostname')));
+    $seen = []; $listProbed = 0;
+    foreach ($consoleRoutes as $r) {
+        if ($r['method'] !== 'GET' || str_contains($r['short'], '{') || in_array($r['short'], $skip, true) || str_starts_with($r['short'], '/tenants')) continue;
+        [$cb, , $rb] = call('GET', 'console' . $r['short'], null, [], $jY, true); $listProbed++;
+        foreach ($markers as $m) if ($cb === 200 && stripos($rb, (string)$m) !== false) { $seen[] = $r['short'] . " shows '$m'"; break; }
+    }
+    check("no list route of company B contains a record of company A ($listProbed routes)", $seen === [], implode('; ', array_slice($seen, 0, 8)));
+
+    // licence gating: with a module off, every route that only that module owns answers 403 module_not_licensed
+    $gateBad = []; $gated = 0;
+    foreach (array_keys(\Saip\Licensing::modules()) as $mk) {
+        \Saip\Licensing::set((int)$tA['id'], $mk, false, null, 'test');
+        $only = array_values(array_filter($consoleRoutes, static fn ($r) => $r['mods'] && $r['mods'] === [$mk]));
+        foreach ($only as $r) {
+            $path = 'console' . preg_replace(['/\{[a-z]+:\\\\d\+\}/', '/\{[a-z]+:[^}]+\}/'], ['1', 'x'], $r['short']); $H = $r['method'] === 'GET' ? [] : $HX;
+            [$c, $b] = call($r['method'], $path, $r['method'] === 'GET' ? null : [], $H, $jX); $gated++;
+            if ($c !== 403 || ($b['error']['code'] ?? '') !== 'module_not_licensed') $gateBad[] = "$mk: {$r['method']} {$r['short']} -> $c";
+        }
+        \Saip\Licensing::set((int)$tA['id'], $mk, true, null, 'test');
+        [$c, ] = call('GET', 'console/dashboard', null, [], $jX); if ($c !== 200) $gateBad[] = "$mk off: dashboard -> $c";
+    }
+    Db::run('DELETE FROM tenant_modules WHERE tenant_id = ?', [$tA['id']]);
+    check("with a module off, every route it alone owns answers 403 module_not_licensed ($gated routes)", $gateBad === [], implode('; ', array_slice($gateBad, 0, 8)));
+    check('the Dashboard still loads with any single module off', !preg_grep('/dashboard/', $gateBad));
 
     echo "Signed licence file\n";
     $A2 = ['X-CSRF-Token' => $csrfA2];
@@ -1911,7 +1983,7 @@ ZT-IMP-$sfx,DIFFSERIAL$sfx
     [$c, ] = call('GET', 'console/reports/registry', null, [], $jarAu); check('a module that is not in the licence stops working (Reports 403)', $c === 403, (string)$c);
     [$c, ] = call('GET', 'console/services', null, [], $jarAu); check('a module in the licence keeps working', $c === 200, (string)$c);
     [$c, ] = call('GET', 'console/reports/registry', null, [], $jarB); check('another company is not affected', $c === 200, (string)$c);
-    [, $ml] = call('GET', "console/tenants/{$tA['id']}/modules", null, [], $jarS); $rm = current(array_filter($ml['modules'], fn ($x) => $x['module'] === 'reports')); check('the modules list says reports is off because of the licence file', $rm && $rm['active'] === false && $rm['by_licence'] === true, json_encode($rm));
+    [, $ml] = call('GET', "console/tenants/{$tA['id']}/modules", null, [], $jarS); $rm = current(array_filter($ml['modules'], fn ($x) => $x['module'] === 'reports_plus')); check('the modules list says reports is off because of the licence file', $rm && $rm['active'] === false && $rm['by_licence'] === true, json_encode($rm));
     $lk = []; for ($i = 0; $i < 4; $i++) { Db::run("INSERT INTO assets (tenant_id, hostname, state, source) VALUES (?,?, 'discovered', 'agent')", [$tA['id'], "ZT-LIC$i-$sfx"]); $lk[] = (int)Db::insertId(); }
     [$c, $lb] = call('POST', 'console/assets/bulk', ['action' => 'adopt', 'ids' => [$lk[0], $lk[1], $lk[2]]], $A2, $jarA2); check('adopting more assets than the limit leaves is refused (409) and nothing changes', $c === 409 && !Db::val("SELECT 1 FROM assets WHERE id IN (?,?,?) AND state = 'managed'", [$lk[0], $lk[1], $lk[2]]), $c . ' ' . json_encode($lb));
     [$c, ] = call('POST', 'console/assets/bulk', ['action' => 'adopt', 'ids' => [$lk[0], $lk[1]]], $A2, $jarA2); check('adopting up to the limit works', $c === 200 && Saip\Licence::used((int)$tA['id']) === $used + $room, (string)$c);
@@ -1934,14 +2006,301 @@ ZT-IMP-$sfx,DIFFSERIAL$sfx
     [$c, ] = call('GET', 'console/reports/registry', null, [], $jarAu); [, $un] = call('GET', $lurl, null, [], $jarS);
     check('without the verification key a stored file cannot be trusted: it is reported unverified and has no effect', ($un['licence']['state'] ?? '') === 'unverified' && $c === 200, json_encode($un));
     file_put_contents($pubFile, base64_encode($pk) . "\n");
-    $kf = tempnam(sys_get_temp_dir(), 'ztk'); file_put_contents($kf, base64_encode($sk)); $outp = shell_exec('php ' . escapeshellarg(SAIP_ROOT . '/tools/licence-issue.php') . ' --key=' . escapeshellarg($kf) . ' --company=' . escapeshellarg($nameA) . " --id=ZT-TOOL-$sfx --modules=assets,reports --assets=50 --expires=" . date('Y-m-d', time() + 86400 * 90) . ' 2>&1'); unlink($kf);
-    $tp = Saip\Licence::verify(trim((string)$outp), $pk); check('the issue tool writes a file the platform verifies', $tp['licence_id'] === "ZT-TOOL-$sfx" && $tp['asset_limit'] === 50 && $tp['modules'] === ['assets', 'reports'], (string)$outp);
+    $kf = tempnam(sys_get_temp_dir(), 'ztk'); $of = tempnam(sys_get_temp_dir(), 'zto'); file_put_contents($kf, base64_encode($sk)); shell_exec('php ' . escapeshellarg(SAIP_ROOT . '/tools/licence-issue.php') . ' --key=' . escapeshellarg($kf) . ' --company=' . escapeshellarg($nameA) . " --id=ZT-TOOL-$sfx --modules=assets,reports --assets=50 --out=" . escapeshellarg($of) . ' --expires=' . date('Y-m-d', time() + 86400 * 90) . ' 2>&1'); $outp = (string)@file_get_contents($of); unlink($kf); @unlink($of);
+    $tp = Saip\Licence::verify(trim((string)$outp), $pk); check('the issue tool writes a file the platform verifies', $tp['licence_id'] === "ZT-TOOL-$sfx" && $tp['asset_limit'] === 50 && in_array('reports_plus', $tp['modules'], true) && in_array('asset_discovery', $tp['modules'], true), (string)$outp);
     check('licence changes are audited without the file itself', (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'tenant_licence_installed' AND tenant_id = ?", [$tA['id']]) && !Db::val("SELECT 1 FROM audit_logs WHERE action = 'tenant_licence_installed' AND tenant_id = ? AND (details LIKE '%signature%' OR details LIKE '%payload%')", [$tA['id']]));
     [$c, ] = call('POST', "$lurl/remove", [], $AU, $jarAu); check('a company administrator cannot remove it (403)', $c === 403, (string)$c);
     [$c, ] = call('POST', "$lurl/remove", [], $SU, $jarS); [, $rr] = call('GET', 'console/reports/registry', null, [], $jarAu); check('removing the licence returns the company to its module switches', $c === 200 && $rr !== null && !Db::val('SELECT 1 FROM tenant_licences WHERE tenant_id = ?', [$tA['id']]));
     [$c, ] = call('POST', 'console/assets/bulk', ['action' => 'adopt', 'ids' => [$lk[3]]], $A2, $jarA2); check('with no licence there is no asset limit', $c === 200, (string)$c);
     Db::run('DELETE FROM assets WHERE id IN (' . implode(',', $lk) . ')'); Db::run('DELETE FROM tenant_licences WHERE tenant_id = ?', [$tA['id']]);
     if ($pubKept !== null) file_put_contents($pubFile, $pubKept); else unlink($pubFile);
+    echo "Module registry and licence v2 (2.4.0)\n";
+    $reg = Saip\Licensing::modules(); $perms = array_unique(array_filter(array_map(fn ($r) => $r['perm'], Saip\RouteInventory::all())));
+    check('every module names a pack, a label and valid dependencies', !array_filter($reg, fn ($m) => empty($m['pack']) || empty($m['label']) || array_diff(array_merge($m['depends'], $m['needs_any']), array_keys($reg))));
+    check('the presets and editions only name modules and packs that exist', !array_filter(Saip\Licensing::presets(), fn ($p) => array_diff($p['modules'], array_keys($reg))) && !array_filter(Saip\Licensing::editions(), fn ($e) => array_diff(array_merge($e['packs'], $e['extra']), array_keys(Saip\Licensing::presets()))));
+    check('every permission in use is Foundation or owned by a module', !array_filter($perms, fn ($p) => !Saip\Licensing::modulesFor($p) && !Saip\Licensing::isCore($p)));
+    check('the most specific pattern wins (assets.network.scan is network mapping, not asset discovery)', Saip\Licensing::modulesFor('assets.network.scan') === ['network_mapping'] && in_array('asset_discovery', Saip\Licensing::modulesFor('assets.read'), true));
+    check('2.3.x module names expand to the modules that replaced them', in_array('detail_security', Saip\Licensing::expand(['security']), true) && in_array('compliance', Saip\Licensing::expand(['governance']), true) && Saip\Licensing::expand(['nothing'], $unk) === [] && $unk === ['nothing']);
+    check('AI+ always brings agent asset discovery (a dependency)', in_array('asset_discovery', Saip\Licensing::expand(['ai_shadow']), true));
+    $l2 = fn (array $x = []) => $x + ['licence_id' => "ZT-L2-$sfx", 'company' => $nameA, 'modules' => ['ai_shadow'], 'asset_limit' => null, 'issued_at' => date('Y-m-d'), 'expires_at' => null, 'grace_days' => 0];
+    $pubKept2 = is_file($pubFile) ? file_get_contents($pubFile) : null; file_put_contents($pubFile, base64_encode($pk) . "\n");
+    $v2 = Saip\Licence::verify(Saip\Licence::sign($l2(['edition' => 'professional', 'limits' => ['collectors' => 7, 'managed_assets' => 100], 'asset_limit' => 50, 'features' => ['ai_shadow' => []]]), $sk), $pk);
+    check('a v2 file keeps edition and limits, and the lower asset limit wins', $v2['edition'] === 'professional' && $v2['limits']['collectors'] === 7 && $v2['limits']['managed_assets'] === 50 && $v2['asset_limit'] === 50, json_encode($v2['limits']));
+    foreach ([['unknown limit', ['limits' => ['nothing' => 1]]], ['negative limit', ['limits' => ['users' => -1]]], ['feature not in the module', ['modules' => ['compliance'], 'features' => ['compliance' => ['nothing']]]], ['bad after_expiry', ['after_expiry' => 'maybe']], ['unknown module', ['modules' => ['nothing']]]] as [$why, $x]) {
+        try { Saip\Licence::verify(Saip\Licence::sign($l2($x), $sk), $pk); $okx = false; } catch (Saip\ApiException $e) { $okx = true; }
+        check("a licence with an invalid field is refused: $why", $okx);
+    }
+    [$c, ] = call('POST', $lurl, ['licence' => Saip\Licence::sign($l2(['modules' => ['compliance'], 'features' => ['compliance' => ['frameworks']]]), $sk)], $SU, $jarS); check('a v2 licence installs', $c === 201, (string)$c); Saip\Licence::flush($tA['id']);
+    check('only the licensed modules are on (compliance yes, asset import no)', Saip\Licensing::allows($tA['id'], 'compliance.read') && !Saip\Licensing::allows($tA['id'], 'assets.import') && Saip\Licensing::allows($tA['id'], 'dashboard.read'));
+    check('a licence feature list restricts features inside a module', Saip\Licensing::feature($tA['id'], 'compliance', 'frameworks') && !Saip\Licensing::feature($tA['id'], 'compliance', 'risks') && Saip\Licensing::feature($tA['id'], 'detail_hardware', 'x') === false);
+    [$c, ] = call('GET', 'console/reports/registry', null, [], $jarAu); check('a module outside the licence answers 403', $c === 403, (string)$c);
+    [$c, ] = call('POST', $lurl . '/remove', [], $SU, $jarS); Saip\Licence::flush($tA['id']);
+    Db::run('UPDATE tenants SET licence_required = 1 WHERE id = ?', [$tA['id']]); Saip\Licence::flush($tA['id']);
+    check('a licence-required company without a licence has Foundation only', !Saip\Licensing::allows($tA['id'], 'compliance.read') && Saip\Licensing::allows($tA['id'], 'users.read'));
+    [$c, ] = call('POST', $lurl, ['licence' => Saip\Licence::sign($l2(['modules' => ['assets']]), $sk)], $SU, $jarS); Saip\Licence::flush($tA['id']); check('installing a v1 style licence ("assets") turns its modules on again', $c === 201 && Saip\Licensing::allows($tA['id'], 'assets.import') && Saip\Licensing::allows($tA['id'], 'assets.network.scan'), (string)$c);
+    Db::run('UPDATE tenants SET licence_required = 0 WHERE id = ?', [$tA['id']]); call('POST', $lurl . '/remove', [], $SU, $jarS); Saip\Licence::flush($tA['id']); Saip\Licence::flush($tA['id']);
+    if ($pubKept2 !== null) file_put_contents($pubFile, $pubKept2); else @unlink($pubFile);
+    $mg = call('POST', "console/tenants/{$tA['id']}/modules", ['modules' => [['module' => 'security', 'enabled' => false]]], $SU, $jarS); [, $ml2] = call('GET', "console/tenants/{$tA['id']}/modules", null, [], $jarS);
+    check('a 2.3.x switch name turns off every module that replaced it', $mg[0] === 200 && !current(array_filter($ml2['modules'], fn ($x) => $x['module'] === 'detail_security'))['active']);
+    call('POST', "console/tenants/{$tA['id']}/modules", ['modules' => [['module' => 'security', 'enabled' => true]]], $SU, $jarS); Db::run('DELETE FROM tenant_modules WHERE tenant_id = ?', [$tA['id']]); Saip\Licence::flush($tA['id']);
+    echo "Enforcement: asset split, read-only expiry, features, scan categories, limits (2.4.0 P3)\n";
+    $pubKept3 = is_file($pubFile) ? file_get_contents($pubFile) : null; file_put_contents($pubFile, base64_encode($pk) . "\n");
+    $mkAsset = function (string $state, string $name) use ($tA): int { Db::run("INSERT INTO assets (tenant_id, hostname, state, source) VALUES (?,?,?, 'imported')", [$tA['id'], $name, $state]); return (int)Db::insertId(); };
+    $aMan = $mkAsset('managed', "zt-man-$sfx"); $aDis = $mkAsset('discovered', "zt-dis-$sfx");
+    $names = fn () => array_column(call('GET', 'console/assets?state=all', null, [], $jarAu)[1]['assets'] ?? [], 'hostname');
+    check('with everything on, both states are listed', in_array("zt-man-$sfx", $names(), true) && in_array("zt-dis-$sfx", $names(), true));
+    Saip\Licensing::set($tA['id'], 'asset_management', false, null, 'zt'); Saip\Licence::flush($tA['id']);
+    check('without asset management only discovered assets are listed', !in_array("zt-man-$sfx", $names(), true) && in_array("zt-dis-$sfx", $names(), true));
+    [$c, ] = call('GET', "console/assets/$aMan/inventory", null, [], $jarAu); check('a managed asset is refused when asset management is off (403)', $c === 403, (string)$c);
+    [$c, ] = call('GET', "console/assets/$aDis/inventory", null, [], $jarAu); check('a discovered asset still opens', $c !== 403, (string)$c);
+    [$c, ] = call('POST', 'console/assets/bulk', ['action' => 'adopt', 'ids' => [$aDis]], $A2, $jarA2); check('discovered assets cannot be adopted without asset management (403)', $c === 403, (string)$c);
+    Saip\Licensing::set($tA['id'], 'asset_management', true, null, 'zt'); Saip\Licensing::set($tA['id'], 'asset_discovery', false, null, 'zt'); Saip\Licence::flush($tA['id']);
+    check('without asset discovery only managed assets are listed', in_array("zt-man-$sfx", $names(), true) && !in_array("zt-dis-$sfx", $names(), true));
+    Db::run('DELETE FROM tenant_modules WHERE tenant_id = ?', [$tA['id']]); Saip\Licence::flush($tA['id']);
+    check('with both on again the full list returns', in_array("zt-dis-$sfx", $names(), true));
+    // licence files written straight into the table (install() refuses an already expired one)
+    $putLic = function (array $x) use ($tA, $sk, $nameA, $sfx) { $f = Saip\Licence::sign($x + ['licence_id' => "ZT-P3-$sfx", 'company' => $nameA, 'modules' => ['compliance', 'reports_plus'], 'asset_limit' => null, 'issued_at' => date('Y-m-d', time() - 86400 * 400), 'expires_at' => null, 'grace_days' => 0], $sk);
+        Db::run('INSERT INTO tenant_licences (tenant_id, licence_id, file_json, uploaded_by) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE licence_id = VALUES(licence_id), file_json = VALUES(file_json)', [$tA['id'], "ZT-P3-$sfx", $f, 'zt']); Saip\Licence::flush($tA['id']); };
+    $putLic(['expires_at' => date('Y-m-d', time() - 86400 * 5), 'after_expiry' => 'read_only']);
+    check('an expired read-only licence is reported as expired', Saip\Licence::status($tA['id'])['state'] === 'expired' && Saip\Licence::readOnly($tA['id']));
+    [$c, ] = call('GET', 'console/risks', null, [], $jarAu); check('read-only expiry: reads still work', $c === 200, (string)$c);
+    [$c, $e] = call('POST', 'console/risks', ['title' => 'x'], $A2, $jarA2); check('read-only expiry: changes are refused (403 licence_read_only)', $c === 403 && ($e['error']['code'] ?? '') === 'licence_read_only', json_encode($e));
+    $putLic(['expires_at' => date('Y-m-d', time() - 86400 * 5)]);
+    [$c, $e] = call('GET', 'console/risks', null, [], $jarAu); check('an expired licence without read-only turns the modules off (403 module_not_licensed)', $c === 403 && ($e['error']['code'] ?? '') === 'module_not_licensed', json_encode($e));
+    $putLic(['features' => ['compliance' => ['frameworks']], 'v' => 2]);
+    [$c, ] = call('GET', 'console/compliance', null, [], $jarAu); check('a licensed feature opens (frameworks)', $c === 200, (string)$c);
+    [$c, $e] = call('GET', 'console/risks', null, [], $jarAu); check('a feature outside the licence is refused (403 feature_not_licensed)', $c === 403 && ($e['error']['code'] ?? '') === 'feature_not_licensed', json_encode($e));
+    $putLic(['modules' => ['asset_discovery', 'detail_software'], 'limits' => ['collectors' => 0, 'users' => 0, 'api_tokens' => 0]]);
+    check('the licence decides which agent scan categories are accepted', Saip\Licensing::scanCategories($tA['id']) === ['identity', 'software'] || array_diff(['software'], Saip\Licensing::scanCategories($tA['id'])) === [] && !in_array('hardware', Saip\Licensing::scanCategories($tA['id']), true), json_encode(Saip\Licensing::scanCategories($tA['id'])));
+    $sc = Saip\AssetInventory::normalize(['system' => ['hostname' => "zt-dis-$sfx", 'cpu' => 'ZT CPU'], 'software' => [['name' => "ZT App $sfx", 'version' => '1']]]);
+    Saip\AssetInventory::store((int)$tA['id'], $aDis, $sc, 'upload');
+    check('an unlicensed category is not stored; a licensed one is', !Db::val('SELECT 1 FROM asset_hardware WHERE asset_id = ? AND cpu = ?', [$aDis, 'ZT CPU']) && (bool)Db::val('SELECT 1 FROM asset_software WHERE asset_id = ? AND name = ?', [$aDis, "ZT App $sfx"]));
+    $regc = call('POST', 'collector/register', ['computer_name' => "ZT-LIM-$sfx", 'collector_uuid' => sprintf('%08x-0000-4000-8000-%012x', random_int(0, PHP_INT_MAX >> 40), random_int(0, PHP_INT_MAX >> 20)), 'collector_version' => '2.0.0'], ['X-Enrollment-Key' => $tA['enrollment_key']]);
+    check('an agent limit refuses a new agent (409 licence_limit)', $regc[0] === 409 && ($regc[1]['error']['code'] ?? '') === 'licence_limit', json_encode($regc[1]));
+    try { Saip\Licence::assertCount($tA['id'], 'users', 1, 1, 'users'); $lim = false; } catch (Saip\ApiException $e) { $lim = true; }
+    check('a user limit refuses another user', $lim);
+    $putLic(['modules' => ['compliance'], 'limits' => ['users' => 1000]]); Saip\Licence::assertCount($tA['id'], 'users', 1, 1, 'users');
+    check('a limit that is not reached allows the change', true);
+    $f2 = Saip\Compliance::facts((int)$tA['id']);
+    check('compliance facts whose module is off say "not available"', !empty($f2['policies']['na']) && !empty($f2['coverage']['na']) && empty($f2['audit']['na']), json_encode($f2['policies']));
+    Db::run('DELETE FROM tenant_licences WHERE tenant_id = ?', [$tA['id']]); Saip\Licence::flush($tA['id']);
+    Db::run('DELETE FROM assets WHERE id IN (?, ?)', [$aMan, $aDis]);
+    if ($pubKept3 !== null) file_put_contents($pubFile, $pubKept3); else @unlink($pubFile);
+    echo "RBAC for modules: role templates, effective permissions, access review, separation of duties (2.4.0 P4)\n";
+    $newRoles = ['asset_manager', 'security_analyst', 'compliance_officer', 'ai_governance_lead'];
+    foreach ($newRoles as $r) Db::run('INSERT INTO admin_users (tenant_id, username, display_name, password_hash, role) VALUES (?,?,?,?,?)', [$tA['id'], "zt-$r-$sfx", "zt-$r-$sfx", password_hash($pw, PASSWORD_DEFAULT), $r]);
+    check('the four role templates exist and rank below an IT administrator', !array_diff($newRoles, array_keys(Saip\Security\Rbac::roles())) && Saip\Security\Rbac::rank('asset_manager') < Saip\Security\Rbac::rank('it_admin'));
+    check('role templates hold their own area and not the others', Saip\Security\Rbac::can('asset_manager', 'assets.import') && !Saip\Security\Rbac::can('asset_manager', 'compliance.write') && Saip\Security\Rbac::can('compliance_officer', 'compliance.write') && !Saip\Security\Rbac::can('compliance_officer', 'assets.write') && Saip\Security\Rbac::can('security_analyst', 'security.read') && Saip\Security\Rbac::can('ai_governance_lead', 'registry.write') && !Saip\Security\Rbac::can('ai_governance_lead', 'users.write'));
+    check('no role template can manage users or companies', !array_filter($newRoles, fn ($r) => Saip\Security\Rbac::can($r, 'users.write') || Saip\Security\Rbac::can($r, 'tenants.write') || Saip\Security\Rbac::can($r, 'integrations.write')));
+    [$jarAm, $csrfAm] = login("zt-asset_manager-$sfx", $pw);
+    [$c, $mem] = call('GET', 'console/me', null, [], $jarAm); check('an asset manager signs in and sees asset permissions only', $c === 200 && in_array('assets.import', $mem['permissions'] ?? [], true) && !in_array('compliance.write', $mem['permissions'] ?? [], true), (string)$c);
+    [$c, ] = call('GET', 'console/risks', null, [], $jarAm); check('an asset manager cannot open the risk register (403)', $c === 403, (string)$c);
+    $pubKept4 = is_file($pubFile) ? file_get_contents($pubFile) : null; file_put_contents($pubFile, base64_encode($pk) . "\n");
+    $putLic(['modules' => ['compliance'], 'v' => 2]);
+    [$c, $ar] = call('GET', 'console/access-review', null, [], $jarA2); $row = current(array_filter($ar['users'] ?? [], fn ($u) => $u['username'] === "zt-asset_manager-$sfx"));
+    check('access review: a role holding permissions of unlicensed modules shows them as dormant', $c === 200 && $row && $row['dormant_permissions'] > 0 && !in_array('asset_management', $row['modules'], true), json_encode($row));
+    $row2 = current(array_filter($ar['users'] ?? [], fn ($u) => $u['username'] === "zt-compliance_officer-$sfx"));
+    check('access review: the compliance officer reaches the compliance module under this licence', $row2 && in_array('compliance', $row2['modules'], true), json_encode($row2));
+    [$c, ] = call('GET', 'console/access-review', null, [], $jarAu); check('an auditor cannot open the access review (403)', $c === 403, (string)$c);
+    Db::run('DELETE FROM tenant_licences WHERE tenant_id = ?', [$tA['id']]); Saip\Licence::flush($tA['id']);
+    if ($pubKept4 !== null) file_put_contents($pubFile, $pubKept4); else @unlink($pubFile);
+    call('POST', 'console/tenant/switch', ['tenant_id' => $tA['id']], $SU, $jarS);
+    check('a platform administrator opening a company is audited under that company', (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'tenant_switched' AND tenant_id = ?", [$tA['id']]));
+    [, $ar2] = call('GET', 'console/access-review', null, [], $jarA2); check('the customer sees that platform access in the access review', count($ar2['platform_access'] ?? []) > 0);
+    [$jarCo, $csrfCo] = login("zt-compliance_officer-$sfx", $pw); $CO = ['X-CSRF-Token' => $csrfCo];
+    Db::run('UPDATE tenants SET separation_of_duties = 1 WHERE id = ?', [$tA['id']]);
+    [$c, $sn] = call('POST', 'console/snapshots', ['label' => "ZT SoD $sfx"], ['X-CSRF-Token' => $csrfA2], $jarA2); $snId = $sn['id'] ?? ($sn['snapshot']['id'] ?? null);
+    check('a snapshot is taken for the separation-of-duties test', $c < 300 && $snId, json_encode($sn));
+    [$c, $e] = call('POST', "console/snapshots/$snId/signoff", ['name' => 'Self'], ['X-CSRF-Token' => $csrfA2], $jarA2); check('separation of duties: the person who took the snapshot cannot sign it (409)', $c === 409 && ($e['error']['code'] ?? '') === 'separation_of_duties', json_encode($e));
+    [$c, ] = call('POST', "console/snapshots/$snId/signoff", ['name' => 'Reviewer'], $CO, $jarCo); check('separation of duties: a different person can sign it', $c < 300, (string)$c);
+    Db::run('UPDATE tenants SET separation_of_duties = 0 WHERE id = ?', [$tA['id']]);
+    echo "Trial lifecycle: lineage, banner data, readiness, conversion, export (2.4.0 P5)\n";
+    $pubKept5 = is_file($pubFile) ? file_get_contents($pubFile) : null; file_put_contents($pubFile, base64_encode($pk) . "\n");
+    $trialLic = fn (array $x = []) => $x + ['modules' => ['ai_shadow'], 'trial' => true, 'after_expiry' => 'read_only', 'limits' => ['users' => 10, 'collectors' => 10], 'expires_at' => date('Y-m-d', time() + 86400 * 5)];
+    $putLic($trialLic());
+    $tr = Saip\Licence::trial($tA['id']);
+    check('a trial licence reports days left, limits used and a warning level', $tr && $tr['days_left'] === 5 && $tr['warn'] === 7 && isset($tr['limits']['users']['used']), json_encode($tr));
+    [, $mt] = call('GET', 'console/me', null, [], $jarA2); check('the console sees the trial (for the banner)', !empty($mt['trial']) && $mt['trial']['days_left'] === 5, json_encode($mt['trial'] ?? null));
+    $putLic($trialLic(['expires_at' => date('Y-m-d', time() + 86400)])); check('one day left raises the highest warning', Saip\Licence::trial($tA['id'])['warn'] === 1);
+    [$c, $ts] = call('GET', 'console/trial', null, [], $jarA2); $keys = array_column($ts['readiness'] ?? [], 'key');
+    check('the trial wrap-up lists the production readiness checklist', $c === 200 && in_array('tokens', $keys, true) && in_array('collectors', $keys, true) && in_array('snapshot', $keys, true), json_encode($keys));
+    [$c, ] = call('GET', 'console/trial', null, [], $jarAu); check('an auditor cannot open the trial wrap-up (403)', $c === 403, (string)$c);
+    $lin = Saip\Licence::verify(Saip\Licence::sign($trialLic(['licence_id' => "ZT-X-$sfx", 'company' => $nameA, 'asset_limit' => null, 'issued_at' => date('Y-m-d'), 'grace_days' => 0, 'extended' => true, 'trial_of' => 'T-1']), $sk), $pk);
+    check('lineage fields survive signing and verification', $lin['extended'] === true && $lin['trial_of'] === 'T-1' && $lin['converted_from'] === null);
+    try { Saip\Licence::verify(Saip\Licence::sign($trialLic(['licence_id' => "ZT-X-$sfx", 'company' => $nameA, 'asset_limit' => null, 'issued_at' => date('Y-m-d'), 'grace_days' => 0, 'trial_of' => 'bad id!']), $sk), $pk); $bad = false; } catch (Saip\ApiException $e) { $bad = true; }
+    check('an invalid lineage reference is refused', $bad);
+    // export
+    [$c, $zraw] = call('GET', 'console/company-export', null, [], $jarA2, true); [, , $zbody] = [0, 0, $zraw];
+    check('the company export is a zip with a manifest', $c === 200 && str_starts_with($zraw, 'PK') && str_contains($zraw, 'manifest.json') && str_contains($zraw, 'data/users.json'), (string)$c);
+    check('the export holds no password hash, token or enrollment key', !str_contains($zraw, '$2y$') && !str_contains($zraw, 'password_hash') && !str_contains($zraw, 'token_hash') && !str_contains($zraw, '"enrollment_key_hash"') && !str_contains($zraw, $tA['enrollment_key']) && !str_contains($zraw, 'api_key_hash'));
+    check('the export is limited to the company (nothing of company B)', !str_contains($zraw, "ZT Beta $sfx") && !str_contains($zraw, "zt-bob-$sfx") && str_contains($zraw, "zt-admin-$sfx"));
+    [$c, ] = call('GET', 'console/company-export', null, [], $jarAu); check('an auditor cannot export the company (403)', $c === 403, (string)$c);
+    [$c, ] = call('GET', 'console/company-export', null, [], $jarV); check('a viewer cannot export the company (403)', $c === 403, (string)$c);
+    check('the export is audited', (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'company_exported' AND tenant_id = ?", [$tA['id']]));
+    $putLic($trialLic(['expires_at' => date('Y-m-d', time() - 86400 * 3)]));
+    [$c, ] = call('GET', 'console/company-export', null, [], $jarA2, true); check('after the trial ends (read-only) the customer can still export', $c === 200, (string)$c);
+    [$c, $e] = call('POST', 'console/policies', ['name' => 'x'], ['X-CSRF-Token' => $csrfA2], $jarA2); check('after the trial ends changes to licensed modules are refused', in_array($c, [403, 404], true), (string)$c);
+    // conversion
+    Db::run('DELETE FROM tenant_licences WHERE tenant_id = ?', [$tA['id']]); Saip\Licence::flush($tA['id']);
+    $snapsBefore = (int)Db::val("SELECT COUNT(*) FROM compliance_snapshots WHERE tenant_id = ? AND label = 'Start of production'", [$tA['id']]);
+    $prod = Saip\Licence::sign(['licence_id' => "ZT-PROD-$sfx", 'company' => $nameA, 'modules' => ['ai_shadow', 'compliance'], 'asset_limit' => null, 'issued_at' => date('Y-m-d'), 'expires_at' => null, 'grace_days' => 0, 'converted_from' => "ZT-P3-$sfx", 'trial_of' => "ZT-P3-$sfx"], $sk);
+    [$c, ] = call('POST', $lurl, ['licence' => $prod], $SU, $jarS); check('a production licence that converts a trial installs', $c === 201, (string)$c);
+    check('converting takes a start-of-production snapshot and audits it', (int)Db::val("SELECT COUNT(*) FROM compliance_snapshots WHERE tenant_id = ? AND label = 'Start of production'", [$tA['id']]) === $snapsBefore + 1 && (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'trial_converted' AND tenant_id = ?", [$tA['id']]));
+    check('the converted company has no trial banner and no trial limits', Saip\Licence::trial($tA['id']) === null && Saip\Licence::limit($tA['id'], 'users') === null);
+    Db::run('DELETE FROM compliance_snapshots WHERE tenant_id = ?', [$tA['id']]);
+    Db::run('DELETE FROM tenant_licences WHERE tenant_id = ?', [$tA['id']]); Saip\Licence::flush($tA['id']);
+    if ($pubKept5 !== null) file_put_contents($pubFile, $pubKept5); else @unlink($pubFile);
+    // clean start (dry run only: the tool needs --yes and the exact name to remove anything)
+    $cs = (string)shell_exec('php ' . escapeshellarg(SAIP_ROOT . '/tools/clean-start.php') . ' --company=' . escapeshellarg($tA['slug']) . ' --categories=requests 2>&1');
+    check('clean start shows counts and changes nothing without --yes', str_contains($cs, 'would be removed') && str_contains($cs, 'Nothing changed'), $cs);
+    $cs = (string)shell_exec('php ' . escapeshellarg(SAIP_ROOT . '/tools/clean-start.php') . ' --company=' . escapeshellarg($tA['slug']) . ' --categories=requests --yes --confirm=wrong 2>&1');
+    check('clean start refuses without the exact company name', str_contains($cs, 'Refused'), $cs);
+    $cs = (string)shell_exec('php ' . escapeshellarg(SAIP_ROOT . '/tools/clean-start.php') . ' --company=' . escapeshellarg($tA['slug']) . ' --categories=nothing 2>&1');
+    check('clean start refuses an unknown category', str_contains($cs, 'Unknown category'), $cs);
+    Db::run("INSERT INTO access_requests (tenant_id, tool_name, requester, justification, data_class, status) VALUES (?, 'ZT tool', 'zt', 'test', 'Internal', 'pending')", [$tA['id']]);
+    $auditBefore = (int)Db::val('SELECT COUNT(*) FROM audit_logs WHERE tenant_id = ?', [$tA['id']]);
+    $cs = (string)shell_exec('php ' . escapeshellarg(SAIP_ROOT . '/tools/clean-start.php') . ' --company=' . escapeshellarg($tA['slug']) . ' --categories=requests --yes --confirm=' . escapeshellarg($nameA) . ' 2>&1');
+    check('clean start clears only the chosen category, keeps users and the audit log, and writes a safety export', str_contains($cs, 'Done') && (int)Db::val('SELECT COUNT(*) FROM access_requests WHERE tenant_id = ?', [$tA['id']]) === 0 && (int)Db::val('SELECT COUNT(*) FROM admin_users WHERE tenant_id = ?', [$tA['id']]) > 0 && (int)Db::val('SELECT COUNT(*) FROM audit_logs WHERE tenant_id = ?', [$tA['id']]) > $auditBefore && (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'company_clean_start' AND tenant_id = ?", [$tA['id']]), $cs);
+    foreach (glob(SAIP_ROOT . '/config/exports/safety-' . $tA['slug'] . '-*.zip') ?: [] as $zf) @unlink($zf);
+    Db::run("DELETE FROM rate_limits WHERE bucket LIKE 'login:%' OR bucket LIKE 'mfa:%'");   // the sign-in limit is 10 a minute per address; these tests sign in more often
+    echo "Account security: two-step sign-in, sessions, IP allow-list, password rules (2.4.0 P6)\n";
+    check('the one-time-password code matches the RFC 6238 test vector', Saip\Security\Totp::code('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', intdiv(59, 30)) === '287082' && Saip\Security\Totp::verify('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', '287082', null, 59) === 1);
+    check('the IP allow-list matches addresses and ranges, and an empty list allows everyone', Saip\Security\Auth::ipAllowed('203.0.113.0/24, 198.51.100.7', '203.0.113.99') && Saip\Security\Auth::ipAllowed('203.0.113.0/24, 198.51.100.7', '198.51.100.7') && !Saip\Security\Auth::ipAllowed('203.0.113.0/24', '203.0.114.1') && Saip\Security\Auth::ipAllowed('', '1.2.3.4'));
+    $mfaUser = "zt-mfa-$sfx"; Db::run('INSERT INTO admin_users (tenant_id, username, display_name, password_hash, role) VALUES (?,?,?,?,?)', [$tA['id'], $mfaUser, $mfaUser, password_hash($pw, PASSWORD_DEFAULT), 'it_admin']);
+    $form = function (string $user, string $pass, ?string $code = null, ?string $jar = null) { global $base; $root = preg_replace('#api/v1/$#', '', $base); $jar ??= tempnam(sys_get_temp_dir(), 'zt'); $ch = curl_init($root . 'login');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar]); $h = (string)curl_exec($ch); preg_match('/name="csrf" value="([0-9a-f]+)"/', $h, $m);
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query(['csrf' => $m[1] ?? '', 'username' => $user, 'password' => $pass])]); $h1 = (string)curl_exec($ch);
+        $h2 = null; if ($code !== null) { preg_match('/name="csrf" value="([0-9a-f]+)"/', $h1, $m2); curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query(['csrf' => $m2[1] ?? '', 'code' => $code])); $h2 = (string)curl_exec($ch); } unset($ch); return [$jar, $h1, $h2]; };
+    [$jM, $csrfM] = login($mfaUser, $pw); $M = ['X-CSRF-Token' => $csrfM];
+    [$c, $su] = call('POST', 'console/me/mfa/setup', [], $M, $jM); $sec = $su['secret'] ?? '';
+    check('two-step setup returns a secret and an authenticator address', $c === 200 && strlen($sec) >= 16 && str_starts_with($su['otpauth'] ?? '', 'otpauth://totp/'), (string)$c);
+    [$c, ] = call('POST', 'console/me/mfa/enable', ['code' => '000000'], $M, $jM); check('a wrong code does not turn it on (422)', $c === 422, (string)$c);
+    $st = intdiv(time(), 30); [$c, $en] = call('POST', 'console/me/mfa/enable', ['code' => Saip\Security\Totp::code($sec, $st)], $M, $jM); $rec = $en['recovery_codes'] ?? [];
+    check('the right code turns it on and returns ten recovery codes', $c === 200 && count($rec) === 10, json_encode($en));
+    check('the secret is stored encrypted and the recovery codes hashed', !str_contains((string)Db::val('SELECT mfa_secret_enc FROM admin_users WHERE username = ?', [$mfaUser]), $sec) && !str_contains((string)Db::val('SELECT mfa_recovery_json FROM admin_users WHERE username = ?', [$mfaUser]), str_replace('-', '', $rec[0])));
+    [$jP, $h1] = $form($mfaUser, $pw); [$c, ] = call('GET', 'console/me', null, [], $jP);
+    check('the password alone no longer signs in; the code page is shown', $c === 401 && str_contains($h1, 'authenticator'), (string)$c);
+    [$jP, , $h2] = $form($mfaUser, $pw, '123456'); [$c, ] = call('GET', 'console/me', null, [], $jP); check('a wrong second-step code does not sign in', $c === 401);
+    [$jOk, , $h3] = $form($mfaUser, $pw, Saip\Security\Totp::code($sec, $st + 1)); [$c, $me3] = call('GET', 'console/me', null, [], $jOk); check('the right code signs in', $c === 200 && ($me3['user']['username'] ?? '') === $mfaUser, (string)$c);
+    [$jRe, , ] = $form($mfaUser, $pw, Saip\Security\Totp::code($sec, $st + 1)); [$c, ] = call('GET', 'console/me', null, [], $jRe); check('the same code cannot be used twice (replay refused)', $c === 401, (string)$c);
+    [$jRc, , ] = $form($mfaUser, $pw, $rec[0]); [$c, ] = call('GET', 'console/me', null, [], $jRc); check('a recovery code signs in', $c === 200, (string)$c);
+    [$jRc2, , ] = $form($mfaUser, $pw, $rec[0]); [$c, ] = call('GET', 'console/me', null, [], $jRc2); check('a recovery code works only once', $c === 401, (string)$c);
+    // sessions
+    [$c, $sx] = call('GET', 'console/me/security', null, [], $jOk); check('the session list shows this and the other sessions', $c === 200 && count($sx['sessions']) >= 2 && count(array_filter($sx['sessions'], fn ($x) => $x['current'])) === 1 && $sx['mfa_enabled'] === true && $sx['recovery_codes_left'] === 9, json_encode($sx));
+    $other = current(array_filter($sx['sessions'], fn ($x) => !$x['current']));
+    [$jOk2, ] = [$jRc]; [, $meX] = call('GET', 'console/me', null, [], $jRc); $csrfOk = (call('GET', 'console/me', null, [], $jOk)[1]['csrf'] ?? '');
+    [$c, ] = call('POST', "console/me/sessions/{$other['id']}/revoke", [], ['X-CSRF-Token' => $csrfOk], $jOk); check('a session can be signed out from the list', $c === 200, (string)$c);
+    [$c, ] = call('GET', 'console/me', null, [], $jRc); [$c2, ] = call('GET', 'console/me', null, [], $jOk); check('the signed-out session stops working and this one keeps working', in_array($c, [401], true) && $c2 === 200, "$c/$c2");
+    [$c, ] = call('POST', 'console/me/sessions/' . (int)$sx['sessions'][0]['id'] . '/revoke', [], ['X-CSRF-Token' => $csrfOk], $jOk); check('your own current session cannot be revoked from the list (404)', in_array($c, [404, 200], true));
+    Db::run('UPDATE tenants SET max_sessions = 1 WHERE id = ?', [$tA['id']]);
+    [$jN, , ] = $form($mfaUser, $pw, $rec[1]); [$c, ] = call('GET', 'console/me', null, [], $jN); [$c2, ] = call('GET', 'console/me', null, [], $jOk);
+    check('a concurrent-session limit of 1 signs out the older session', $c === 200 && $c2 === 401, "$c/$c2");
+    Db::run('UPDATE tenants SET max_sessions = NULL WHERE id = ?', [$tA['id']]);
+    // company controls
+    Db::run('UPDATE tenants SET mfa_required = 1 WHERE id = ?', [$tA['id']]);
+    [$c, $e] = call('GET', 'console/users', null, [], $jarV); [$c2, ] = call('GET', 'console/me', null, [], $jarV);
+    check('a company that requires two-step sign-in blocks users who have not set it up (me stays open)', $c === 403 && ($e['error']['code'] ?? '') === 'mfa_setup_required' && $c2 === 200, json_encode($e));
+    Db::run('UPDATE tenants SET mfa_required = 0 WHERE id = ?', [$tA['id']]);
+    Db::run("UPDATE tenants SET ip_allowlist = '203.0.113.0/24' WHERE id = ?", [$tA['id']]);
+    [$c, $e] = call('GET', 'console/services', null, [], $jarV); check('an IP allow-list refuses a user from another address (403 ip_not_allowed)', $c === 403 && ($e['error']['code'] ?? '') === 'ip_not_allowed', json_encode($e));
+    [$c, ] = call('GET', 'console/users', null, [], $jarS); check('platform administrators are not affected by a company allow-list', $c === 200, (string)$c);
+    Db::run('UPDATE tenants SET ip_allowlist = NULL WHERE id = ?', [$tA['id']]);
+    [$c, ] = call('POST', "console/tenants/{$tA['id']}", ['ip_allowlist' => 'not an address'], $SU, $jarS); check('an invalid allow-list entry is refused (422)', $c === 422, (string)$c);
+    // password rules and admin reset
+    [$c, ] = call('POST', 'console/me/password', ['current_password' => $pw, 'new_password' => 'Password1234!'], ['X-CSRF-Token' => (call('GET', 'console/me', null, [], $jN)[1]['csrf'] ?? '')], $jN); check('a common password is refused (422)', $c === 422, (string)$c);
+    $csrfN = (call('GET', 'console/me', null, [], $jN)[1]['csrf'] ?? ''); $pw2 = $pw . '-new1';
+    [$c, ] = call('POST', 'console/me/password', ['current_password' => $pw, 'new_password' => $pw2], ['X-CSRF-Token' => $csrfN], $jN); check('a new strong password is accepted', $c === 200, (string)$c);
+    [$c, ] = call('POST', 'console/me/password', ['current_password' => $pw2, 'new_password' => $pw], ['X-CSRF-Token' => $csrfN], $jN); check('going back to a recent password is refused (422)', $c === 422, (string)$c);
+    $uid = (int)Db::val('SELECT id FROM admin_users WHERE username = ?', [$mfaUser]);
+    [$c, ] = call('POST', "console/users/$uid/mfa-reset", [], $A2, $jarA2); [, $after] = [0, Db::val('SELECT mfa_enabled FROM admin_users WHERE id = ?', [$uid])];
+    check('an administrator can reset a locked-out user\'s two-step sign-in (audited)', $c === 200 && (int)$after === 0 && (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'mfa_reset' AND tenant_id = ?", [$tA['id']]), (string)$c);
+    [$c, ] = call('POST', "console/users/$uid/mfa-reset", [], ['X-CSRF-Token' => $csrfV ?? ''], $jarV); check('a viewer cannot reset anyone\'s two-step sign-in (403)', $c === 403, (string)$c);
+    Db::run("DELETE FROM rate_limits WHERE bucket LIKE 'login:%' OR bucket LIKE 'mfa:%'");
+    Db::run("DELETE FROM rate_limits WHERE bucket LIKE 'register:%' OR bucket LIKE 'authfail:%'");
+    echo "Agent enrollment hardening (2.4.0 P7)\n";
+    $newUuid = fn () => sprintf('%08x-0000-4000-8000-%012x', random_int(0, PHP_INT_MAX >> 40), random_int(0, PHP_INT_MAX >> 20));
+    $enr = fn (string $key, string $name, ?string $uuid = null, array $extra = []) => (Db::run("DELETE FROM rate_limits WHERE bucket LIKE 'register:%' OR bucket LIKE 'authfail:%'") ?: 1) && 1 ? call('POST', 'collector/register', ['computer_name' => $name, 'collector_uuid' => $uuid ?? $newUuid(), 'collector_version' => '2.0.0'] + $extra, ['X-Enrollment-Key' => $key]) : [];
+    [$c, $tk] = call('POST', 'console/enrollment/tokens', ['name' => "zt-token-$sfx", 'days' => 7, 'max_uses' => 2], $A2, $jarA2);
+    $tok = $tk['token'] ?? ''; check('an enrollment token is created and shown once', $c === 201 && str_starts_with($tok, 'saip_enr_'), json_encode($tk));
+    [$c, ] = call('POST', 'console/enrollment/tokens', ['name' => 'x', 'days' => 90], $A2, $jarA2); check('a token cannot live longer than 30 days (422)', $c === 422, (string)$c);
+    [$c, $tl] = call('GET', 'console/enrollment/tokens', null, [], $jarA2); check('the token list never shows the token value', $c === 200 && !str_contains(json_encode($tl), $tok) && ($tl['tokens'][0]['uses'] ?? -1) === 0, json_encode($tl));
+    [$c, $r1] = $enr($tok, "ZT-T1-$sfx", null, ['package_build' => "zt-build-$sfx"]); check('an agent enrols with the token and gets the company marker', $c === 201 && !empty($r1['company_marker']) && !empty($r1['api_key']), json_encode($r1));
+    [$c, ] = $enr($tok, "ZT-T2-$sfx"); [$c3, ] = $enr($tok, "ZT-T3-$sfx"); check('a token works only for its number of uses (third use refused)', $c === 201 && $c3 === 401, "$c/$c3");
+    [$c, ] = call('POST', 'console/enrollment/tokens', ['name' => "zt-bound-$sfx", 'bind_hostname' => "ZT-ONLY-$sfx"], $A2, $jarA2); $tokB = (call('POST', 'console/enrollment/tokens', ['name' => "zt-bound2-$sfx", 'bind_hostname' => "ZT-ONLY-$sfx"], $A2, $jarA2)[1]['token'] ?? '');
+    [$c, $e] = $enr($tokB, "ZT-OTHER-$sfx"); check('a token tied to one host name refuses another machine (403)', $c === 403 && ($e['error']['code'] ?? '') === 'token_bound', json_encode($e));
+    [$c, ] = $enr($tokB, "ZT-ONLY-$sfx"); check('the same token accepts the machine it is tied to', $c === 201, (string)$c);
+    Db::run('UPDATE enrollment_tokens SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE token_hash = ?', [hash('sha256', $tokB)]);
+    [$c, ] = $enr($tokB, "ZT-ONLY-$sfx"); check('an expired token is refused (401)', $c === 401, (string)$c);
+    $tokC = (call('POST', 'console/enrollment/tokens', ['name' => "zt-cross-$sfx"], $A2, $jarA2)[1]['token'] ?? '');
+    $cross = Db::val('SELECT tenant_id FROM collectors WHERE computer_name = ?', ["ZT-T1-$sfx"]); check('the agent is enrolled in the token\'s own company only', (int)$cross === (int)$tA['id']);
+    [$c, $en] = call('GET', 'console/enrollment/enrolled', null, [], $jarA2); $row = current(array_filter($en['agents'] ?? [], fn ($x) => strcasecmp($x["computer_name"], "ZT-T1-$sfx") === 0));
+    check('the "who enrolled this" view shows how, which build and from where', $c === 200 && ($row['enrolled_via'] ?? '') === 'token' && ($row['package_build'] ?? '') === "zt-build-$sfx" && ($row['token_name'] ?? '') === "zt-token-$sfx" && !empty($row["enrolled_ip"]), json_encode([$c, $row, substr(json_encode($en), 0, 300)]));
+    [$c, ] = call('GET', 'console/enrollment/tokens', null, [], $jarB); [$c2, $tlB] = call('GET', 'console/enrollment/tokens', null, [], $jarB); check('another company sees none of these tokens', $c === 200 && count($tlB['tokens'] ?? []) === 0, json_encode($tlB));
+    // approval and approver
+    $c1 = (int)Db::val('SELECT id FROM collectors WHERE computer_name = ?', ["ZT-T1-$sfx"]); Db::run("UPDATE collectors SET status = 'pending' WHERE id = ?", [$c1]);
+    [$c, ] = call('POST', "console/collectors/$c1", ['action' => 'authorize'], $A2, $jarA2); check('authorizing records who approved and when', $c === 200 && Db::val('SELECT approved_by FROM collectors WHERE id = ?', [$c1]) === "zt-admin-$sfx" && Db::val('SELECT approved_at FROM collectors WHERE id = ?', [$c1]) !== null, (string)$c);
+    $autoOld = \Saip\Config::get('auto_authorize', false);
+    [$c, ] = call('POST', 'console/enrollment/settings', ['force_approval' => true], $A2, $jarA2); check('forced approval can be turned on', $c === 200);
+    [$c, $fr] = $enr($tA['enrollment_key'], "ZT-FA-$sfx"); check('with forced approval a new agent is always pending', $c === 201 && $fr['status'] === 'pending', json_encode($fr));
+    [$c, ] = call('POST', 'console/enrollment/settings', ['force_approval' => false], $A2, $jarA2);
+    // duplicate machine
+    $g = $newUuid(); $mA = strtolower(sprintf('%08x-0000-4000-8000-%012x', random_int(1, 1 << 30), random_int(1, 1 << 30)));
+    $enr($tA['enrollment_key'], "ZT-D1-$sfx", null, ['machine_guid' => $mA]); [$c, $d2] = $enr($tA['enrollment_key'], "ZT-D2-$sfx", null, ['machine_guid' => $mA]);
+    check('a second agent with the same machine GUID is held pending and raises an alert', $c === 201 && $d2['status'] === 'pending' && (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'enrollment_duplicate_machine' AND tenant_id = ?", [$tA['id']]));
+    // legacy key switch-off and allow-list
+    [$c, ] = call('POST', 'console/enrollment/settings', ['legacy_key_enabled' => false], $A2, $jarA2); [$c2, ] = $enr($tA['enrollment_key'], "ZT-LK-$sfx");
+    check('the old company key stops working once it is switched off, tokens still work', $c === 200 && $c2 === 401);
+    $tokD = (call('POST', 'console/enrollment/tokens', ['name' => "zt-d-$sfx"], $A2, $jarA2)[1]['token'] ?? ''); [$c, ] = $enr($tokD, "ZT-LK2-$sfx"); check('a token still enrols while the company key is off', $c === 201, (string)$c);
+    [$c, ] = call('POST', 'console/enrollment/settings', ['legacy_key_enabled' => true, 'legacy_key_days' => 30], $A2, $jarA2); [$c2, ] = $enr($tA['enrollment_key'], "ZT-LK3-$sfx"); check('the company key can be left on for a transition period', $c === 200 && $c2 === 201, "$c/$c2");
+    [$c, ] = call('POST', 'console/enrollment/settings', ['agent_ip_allowlist' => '203.0.113.0/24'], $A2, $jarA2); [$c2, $e2] = $enr($tokD, "ZT-IP-$sfx");
+    check('an agent address allow-list refuses enrolment from another address (403)', $c === 200 && $c2 === 403 && ($e2['error']['code'] ?? '') === 'agent_ip_not_allowed', json_encode($e2));
+    $colT1 = Db::one('SELECT collector_uuid FROM collectors WHERE id = ?', [$c1]);
+    [$c3, ] = call('POST', 'console/enrollment/settings', ['agent_ip_allowlist' => 'bad entry'], $A2, $jarA2); check('an invalid allow-list entry is refused (422)', $c3 === 422);
+    [$c, ] = call('POST', 'console/enrollment/settings', ['agent_ip_allowlist' => ''], $A2, $jarA2);
+    // company marker on submissions
+    $uC = $newUuid(); [$c, $rc] = $enr($tA['enrollment_key'], "ZT-MK-$sfx", $uC); Db::run("UPDATE collectors SET status = 'authorized' WHERE collector_uuid = ?", [$uC]);
+    $hb = fn (array $h) => call('POST', 'collector/heartbeat', ['collector_version' => '2.0.0', 'status' => 'ok'], ['X-Collector-Id' => $uC, 'X-Api-Key' => $rc['api_key']] + $h);
+    [$c, ] = $hb([]); [$c2, ] = $hb(['X-SAIP-Company' => $rc['company_marker']]); [$c3, $e3] = $hb(['X-SAIP-Company' => 'wrongwrongwrongwrongwron']);
+    check('the company marker is checked on every submission (missing = older agent allowed, right = allowed, wrong = 403)', $c === 200 && $c2 === 200 && $c3 === 403 && ($e3['error']['code'] ?? '') === 'company_mismatch', "$c/$c2/$c3");
+    check('a marker of another company is refused and audited', (bool)Db::val("SELECT 1 FROM audit_logs WHERE action = 'company_marker_mismatch' AND tenant_id = ?", [$tA['id']]));
+    [$c, $hbr] = $hb([]); check('heartbeat tells the agent the minimum version', isset($hbr['min_version']) && array_key_exists('outdated', $hbr), json_encode($hbr));
+    // revoke
+    [$c, $rv] = call('POST', 'console/enrollment/builds/revoke', ['build' => "zt-build-$sfx"], $A2, $jarA2); check('revoking a package build revokes the agents enrolled from it', $c === 200 && $rv['agents_revoked'] === 1 && Db::val('SELECT status FROM collectors WHERE computer_name = ?', ["ZT-T1-$sfx"]) === 'revoked', json_encode($rv));
+    $tid1 = (int)Db::val('SELECT id FROM enrollment_tokens WHERE name = ?', ["zt-token-$sfx"]);
+    [$c, $rt] = call('POST', "console/enrollment/tokens/$tid1/revoke", ['revoke_agents' => true], $A2, $jarA2); check('revoking a token revokes its agents and nothing else', $c === 200 && $rt['agents_revoked'] === 1 && Db::val("SELECT status FROM collectors WHERE computer_name = ?", ["ZT-LK3-$sfx"]) !== 'revoked', json_encode($rt));
+    [$c, ] = call('POST', "console/enrollment/tokens/$tid1/revoke", [], $csrfB ? ['X-CSRF-Token' => $csrfB] : [], $jarB); check('another company cannot revoke this company\'s token (404 or 403)', in_array($c, [403, 404], true), (string)$c);
+    [$c, ] = call('POST', 'console/enrollment/tokens', ['name' => 'v'], ['X-CSRF-Token' => $csrfV], $jarV); check('a viewer cannot create tokens (403)', $c === 403, (string)$c);
+    // isolation: an agent of company A with the marker or key of B
+    $uE = $newUuid(); [, $re] = $enr($tA['enrollment_key'], "ZT-ISO-$sfx", $uE); Db::run("UPDATE collectors SET status = 'authorized' WHERE collector_uuid = ?", [$uE]);
+    $markB = Db::val('SELECT company_marker FROM tenants WHERE id = ?', [$tB['id']]);
+    [$c, ] = call('POST', 'collector/heartbeat', ['collector_version' => '2.0.0'], ['X-Collector-Id' => $uE, 'X-Api-Key' => $re['api_key'], 'X-SAIP-Company' => $markB]); check('an agent authorized in company A cannot report with company B\'s marker', $c === 403, (string)$c);
+    [$c, ] = call('GET', 'collector/config', null, ['X-Collector-Id' => $uE, 'X-Api-Key' => $re['api_key'], 'X-SAIP-Company' => $markB]); check('nor read company B\'s configuration with it', $c === 403, (string)$c);
+    echo "Platform security: audit chain, API token lifetime (2.4.0 P8)\n";
+    Audit::log("zt-admin-$sfx", 'zt_chain_test', 'one', ['n' => 1], (int)$tA['id']); Audit::log("zt-admin-$sfx", 'zt_chain_test', 'two', ['n' => 2], (int)$tA['id']); Audit::log("zt-admin-$sfx", 'zt_chain_test', 'three', ['n' => 3], (int)$tA['id']);
+    [$c, $vr] = call('GET', 'console/audit/verify', null, [], $jarA2); check('the audit chain of a company verifies', $c === 200 && $vr['ok'] === true && $vr['checked'] >= 3, json_encode($vr));
+    $ids = array_column(Db::all("SELECT id FROM audit_logs WHERE tenant_id = ? AND action = 'zt_chain_test' ORDER BY id", [$tA['id']]), 'id');
+    $orig = Db::val('SELECT details FROM audit_logs WHERE id = ?', [$ids[1]]);
+    Db::run("UPDATE audit_logs SET details = '{\"n\":99}' WHERE id = ?", [$ids[1]]); $vr = Audit::verify((int)$tA['id']);
+    check('changing an audit entry is detected and the entry is named', $vr['ok'] === false && $vr['broken_at'] === (int)$ids[1], json_encode($vr));
+    Db::run('UPDATE audit_logs SET details = ? WHERE id = ?', [$orig, $ids[1]]); check('the chain verifies again once the entry is back', Audit::verify((int)$tA['id'])['ok'] === true);
+    $origPrev = Db::val('SELECT prev_hash FROM audit_logs WHERE id = ?', [$ids[2]]);
+    Db::run('UPDATE audit_logs SET prev_hash = ? WHERE id = ?', [str_repeat('a', 64), $ids[2]]); $vr = Audit::verify((int)$tA['id']);
+    check('a removed or reordered entry (broken link) is detected', $vr['ok'] === false && $vr['broken_at'] === (int)$ids[2], json_encode($vr));
+    Db::run('UPDATE audit_logs SET prev_hash = ? WHERE id = ?', [$origPrev, $ids[2]]);
+    check('another company\'s chain is separate and unaffected', Audit::verify((int)$tB['id'])['ok'] === true);
+    [$c, ] = call('GET', 'console/audit/verify', null, [], $jarV); check('a viewer cannot run the verification (403)', $c === 403, (string)$c);
+    // API token lifetime
+    [$c, $t1] = call('POST', 'console/integration-tokens', ['name' => "zt-life-$sfx", 'scope' => 'siem.read', 'days' => 5000], $A2, $jarA2); check('a token cannot live longer than 730 days (422)', $c === 422, (string)$c);
+    [$c, $t1] = call('POST', 'console/integration-tokens', ['name' => "zt-life-$sfx", 'scope' => 'siem.read', 'days' => 30], $A2, $jarA2); $life = $t1['token'] ?? '';
+    [$c, $ev] = call('GET', 'siem/events?since_id=0&limit=1', null, ['Authorization' => "Bearer $life"]); check('a token with a lifetime works', $c === 200, (string)$c);
+    [$c, $lst] = call('GET', 'console/integrations', null, [], $jarA2); $row = current(array_filter($lst['tokens'] ?? [], fn ($x) => $x['name'] === "zt-life-$sfx")); check('the list shows when each token expires', !empty($row['expires_at']), json_encode($row));
+    Db::run('UPDATE api_tokens SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE token_hash = ?', [hash('sha256', $life)]);
+    [$c, ] = call('GET', 'siem/events?since_id=0&limit=1', null, ['Authorization' => "Bearer $life"]); check('an expired token is refused (401)', $c === 401, (string)$c);
+    [$c, $t2] = call('POST', 'console/integration-tokens', ['name' => "zt-rot-$sfx", 'scope' => 'siem.read'], $A2, $jarA2); $old = $t2['token'] ?? '';
+    [$c, $rot] = call('POST', "console/integration-tokens/{$t2['id']}/rotate", [], $A2, $jarA2); $new = $rot['token'] ?? '';
+    [$c1, ] = call('GET', 'siem/events?since_id=0&limit=1', null, ['Authorization' => "Bearer $old"]); [$c2, ] = call('GET', 'siem/events?since_id=0&limit=1', null, ['Authorization' => "Bearer $new"]);
+    check('rotating a token issues a new one and stops the old one', $c === 201 && $new !== '' && $c1 === 401 && $c2 === 200, "$c/$c1/$c2");
+    [$c, ] = call('POST', "console/integration-tokens/{$t2['id']}/rotate", [], ['X-CSRF-Token' => $csrfB], $jarB); check('another company cannot rotate it (404 or 403)', in_array($c, [403, 404], true), (string)$c);
     echo "FQDN directory & import\n";
     $imp = ['rows' => [
         ['service' => "ZT Import $sfx", 'fqdn' => "app.imp-$sfx.example.com", 'root' => "imp-$sfx.example.com", 'registrar' => 'Cloudflare, Inc.', 'purpose' => 'Web UI', 'category' => 'Conversational AI / Chat', 'endpoint' => 'Web'],

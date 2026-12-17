@@ -68,7 +68,11 @@ final class Compliance
             'audit'          => ['ok' => $aud > 0, 'text' => "$aud audit-log entries in the last 90 days"],
             'retention'      => ['ok' => (int)$ret['retention_events_days'] > 0, 'text' => (int)$ret['retention_events_days'] > 0 ? "event retention set to {$ret['retention_events_days']} days" : 'event retention not set (events are kept indefinitely)'],
         ];
-        return $f + Privacy::facts($t) + ['incidents' => Incidents::fact($t), 'risk_register' => RiskRegister::fact($t)];
+        $f += Privacy::facts($t) + ['incidents' => Incidents::fact($t), 'risk_register' => RiskRegister::fact($t)];
+        // A fact whose source module is not licensed is shown as not available, never as a pass or a fail.
+        $source = ['policies' => 'ai_governance', 'requests' => 'ai_governance', 'decisions' => 'ai_governance', 'inventory' => 'ai_shadow', 'classification' => 'ai_shadow', 'risk' => 'ai_shadow', 'telemetry' => 'ai_shadow', 'coverage' => 'asset_management'];
+        foreach ($source as $k => $m) if (isset($f[$k]) && !Licensing::moduleOn($t, $m)) $f[$k] = ['ok' => false, 'na' => true, 'text' => 'Not available: the ' . Licensing::modules()[$m]['label'] . ' module is not licensed for this company'];
+        return $f;
     }
 
     /** Stored answers keyed by control_ref. */

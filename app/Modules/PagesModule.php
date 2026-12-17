@@ -82,7 +82,15 @@ final class PagesModule extends Controller
             $error = 'Session expired. Please try again.';
         } else {
             try {
-                if (Auth::login(trim((string)($f['username'] ?? '')), (string)($f['password'] ?? ''), (string)$req->getAttribute('client_ip'))) return $this->redirect($res, $base . '/');
+                $ip = (string)$req->getAttribute('client_ip');
+                if (!empty($_SESSION['mfa_uid']) && isset($f['code'])) {   // second step of sign-in
+                    if (Auth::completeMfa((string)$f['code'], $ip)) return $this->redirect($res, $base . '/');
+                    $_SESSION['login_csrf'] = bin2hex(random_bytes(16));
+                    return $this->view($res->withStatus(401), 'login', ['error' => !empty($_SESSION['mfa_uid']) ? 'That code is not valid.' : 'The sign-in timed out. Start again.', 'csrf' => $_SESSION['login_csrf'], 'base' => $base, 'google' => false, 'mfa' => !empty($_SESSION['mfa_uid'])]);
+                }
+                $r = Auth::login(trim((string)($f['username'] ?? '')), (string)($f['password'] ?? ''), $ip);
+                if ($r && !empty($r['mfa_pending'])) { $_SESSION['login_csrf'] = bin2hex(random_bytes(16)); return $this->view($res, 'login', ['error' => '', 'csrf' => $_SESSION['login_csrf'], 'base' => $base, 'google' => false, 'mfa' => true]); }
+                if ($r) return $this->redirect($res, $base . '/');
                 $error = 'Invalid username or password.';
             } catch (ApiException $e) {
                 $error = $e->status === 429 ? 'Too many attempts. Wait a minute and retry.' : ($e->status === 423 ? $e->getMessage() : 'Sign-in unavailable.');

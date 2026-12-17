@@ -80,6 +80,7 @@ final class Snapshots
     {
         $s = self::get($t, $id);
         if ($s['signed']) throw new ApiException(409, 'already_signed', 'This snapshot has already been signed off.');
+        if (Licensing::separation($t) && (string)$s['taken_by'] === $actor) throw new ApiException(409, 'separation_of_duties', 'This company requires a different person from the one who took the snapshot to sign it off.');
         if (!$s['intact']) throw new ApiException(409, 'integrity', 'This snapshot no longer matches its recorded hash, so it cannot be signed off.');
         $name = isset($in['name']) && is_string($in['name']) ? trim($in['name']) : '';
         if ($name === '' || mb_strlen($name) > 100) throw new ApiException(422, 'validation_failed', 'Enter the name of the reviewer (up to 100 characters).', ['name' => 'required']);

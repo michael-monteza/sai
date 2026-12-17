@@ -61,7 +61,9 @@ final class AssetImportModule extends Controller
 
     public function cancel(Request $req, Response $res, array $a): Response
     {
-        $n = Db::run("UPDATE asset_import_batches SET status = 'cancelled' WHERE id = ? AND tenant_id = ? AND status = 'preview'", [(int)$a['id'], $this->tid($req)]);
+        $t = $this->tid($req);
+        if (!Db::val('SELECT 1 FROM asset_import_batches WHERE id = ? AND tenant_id = ?', [(int)$a['id'], $t])) throw new ApiException(404, 'not_found', 'Unknown import.');   // never touch another company's batch
+        $n = Db::run("UPDATE asset_import_batches SET status = 'cancelled' WHERE id = ? AND tenant_id = ? AND status = 'preview'", [(int)$a['id'], $t]);
         Db::run('UPDATE asset_import_rows SET data = NULL WHERE batch_id = ?', [(int)$a['id']]);
         return $this->json($res, ['data' => ['cancelled' => (int)$n]]);
     }

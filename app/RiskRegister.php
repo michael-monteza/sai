@@ -93,6 +93,7 @@ final class RiskRegister
         if ($st === 'accepted') {
             if ($row['treatment'] !== 'accept') throw new ApiException(422, 'validation_failed', 'Set the treatment to "accept" to accept a risk.', ['treatment' => 'invalid']);
             if ($row['accepted_by'] === null || $row['accepted_on'] === null || $row['review_date'] === null) throw new ApiException(422, 'evidence_required', 'Accepting a risk needs who accepted it, the date, and a review date.', ['accepted_by' => 'required']);
+            if (Licensing::separation($t) && (!$old || $old['status'] !== 'accepted') && (!$old || (string)$old['created_by'] === $actor)) throw new ApiException(409, 'separation_of_duties', 'This company requires a different person from the one who recorded the risk to accept it.');
             if ($row['accepted_on'] > gmdate('Y-m-d')) throw new ApiException(422, 'validation_failed', 'The acceptance date cannot be in the future.', ['accepted_on' => 'invalid']);
         }
         if ($st === 'closed' && $row['residual_likelihood'] === null) throw new ApiException(422, 'validation_failed', 'Record the residual likelihood and impact before closing.', ['residual_likelihood' => 'required']);

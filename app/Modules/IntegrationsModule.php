@@ -29,6 +29,7 @@ final class IntegrationsModule extends Controller
         $g->post('/integrations/{id:\d+}/run', [self::class, 'run'])->add(new Need('integrations.write'));
         $g->get('/integrations/{id:\d+}/deliveries', [self::class, 'deliveries'])->add(new Need('integrations.read'));
         $g->post('/integration-tokens', [self::class, 'tokenCreate'])->add(new Need('integrations.write'));
+        $g->post('/integration-tokens/{id:\d+}/rotate', [self::class, 'tokenRotate'])->add(new Need('integrations.write'));
         $g->post('/integration-tokens/delete', [self::class, 'tokenDelete'])->add(new Need('integrations.delete'));
     }
 
@@ -45,7 +46,7 @@ final class IntegrationsModule extends Controller
         $t = $this->tid($req);
         return $this->json($res, [
             'integrations' => array_map(fn ($r) => $this->mask($r), Db::all('SELECT * FROM integrations WHERE tenant_id = ? ORDER BY name', [$t])),
-            'tokens' => Db::all('SELECT id, name, scope, last_used_at, created_by, created_at FROM api_tokens WHERE tenant_id = ? AND revoked = 0 ORDER BY id DESC', [$t]),
+            'tokens' => Db::all('SELECT id, name, scope, last_used_at, created_by, created_at, expires_at, (expires_at IS NOT NULL AND expires_at <= UTC_TIMESTAMP()) AS expired FROM api_tokens WHERE tenant_id = ? AND revoked = 0 ORDER BY id DESC', [$t]),
             'event_types' => EventBus::TYPES,
             'pull' => ['events' => '/api/v1/siem/events', 'usage' => '/api/v1/siem/usage'],
         ]);
@@ -168,12 +169,28 @@ final class IntegrationsModule extends Controller
         $name = $this->str($b, 'name', 100, true);
         $scope = (string)($b['scope'] ?? 'siem.read');
         if (!in_array($scope, ['siem.read', 'inventory.upload', 'network.discover'], true)) throw new ApiException(422, 'validation_failed', 'scope must be siem.read, inventory.upload or network.discover.', ['scope' => 'invalid']);
+        \Saip\Licence::assertCount((int)$t, 'api_tokens', (int)Db::val('SELECT COUNT(*) FROM api_tokens WHERE tenant_id = ? AND revoked = 0', [$t]), 1, 'API tokens');
         $token = ($scope === 'siem.read' ? 'saip_siem_' : ($scope === 'network.discover' ? 'saip_net_' : 'saip_inv_')) . bin2hex(random_bytes(24));
-        Db::run('INSERT INTO api_tokens (tenant_id, name, token_hash, scope, created_by) VALUES (?,?,?,?,?)', [$t, $name, hash('sha256', $token), $scope, $this->actor($req)]);
+        $days = isset($b['days']) && $b['days'] !== '' ? (int)$b['days'] : 365;
+        if ($days < 1 || $days > 730) throw new ApiException(422, 'validation_failed', 'A token lasts 1 to 730 days (default 365).', ['days' => 'invalid']);
+        Db::run('INSERT INTO api_tokens (tenant_id, name, token_hash, scope, created_by, expires_at) VALUES (?,?,?,?,?, UTC_TIMESTAMP() + INTERVAL ? DAY)', [$t, $name, hash('sha256', $token), $scope, $this->actor($req), $days]);
         $id = Db::insertId();
         EventBus::reset();
         Audit::log($this->actor($req), 'api_token_created', $name, ['scope' => $scope], $t);
         return $this->json($res, ['id' => $id, 'token' => $token, 'note' => $scope === 'siem.read' ? 'Shown once. Send it as "Authorization: Bearer <token>".' : ($scope === 'network.discover' ? 'Shown once. Give it to Discover-Network.ps1 (-Token) on the one host that scans the approved ranges.' : 'Shown once. POST scan files to /api/v1/inventory/upload with "Authorization: Bearer <token>".')], 201);
+    }
+
+    /** POST integration-tokens/{id}/rotate: issues a new token with the same name, scope and lifetime and revokes the old one. Shown once. */
+    public function tokenRotate(Request $req, Response $res, array $a): Response
+    {
+        $t = $this->tid($req); $old = Db::one('SELECT * FROM api_tokens WHERE id = ? AND tenant_id = ? AND revoked = 0', [(int)$a['id'], $t]);
+        if (!$old) throw new ApiException(404, 'not_found', 'Unknown token.');
+        $days = $old['expires_at'] ? max(1, (int)ceil((strtotime($old['expires_at'] . ' UTC') - strtotime($old['created_at'] . ' UTC')) / 86400)) : 365;
+        $token = ($old['scope'] === 'siem.read' ? 'saip_siem_' : ($old['scope'] === 'network.discover' ? 'saip_net_' : 'saip_inv_')) . bin2hex(random_bytes(24));
+        Db::run('INSERT INTO api_tokens (tenant_id, name, token_hash, scope, created_by, expires_at, rotated_from) VALUES (?,?,?,?,?, UTC_TIMESTAMP() + INTERVAL ? DAY, ?)', [$t, $old['name'], hash('sha256', $token), $old['scope'], $this->actor($req), $days, $old['id']]);
+        $id = Db::insertId(); Db::run('UPDATE api_tokens SET revoked = 1 WHERE id = ?', [$old['id']]);
+        EventBus::reset(); Audit::log($this->actor($req), 'api_token_rotated', $old['name'], ['scope' => $old['scope']], $t);
+        return $this->json($res, ['id' => $id, 'token' => $token, 'note' => 'Shown once. The old token no longer works.'], 201);
     }
 
     public function tokenDelete(Request $req, Response $res): Response

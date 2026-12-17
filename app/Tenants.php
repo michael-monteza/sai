@@ -30,7 +30,7 @@ final class Tenants
             if (Db::val('SELECT 1 FROM tenants WHERE slug = ?', [$slug])) {
                 throw new ApiException(409, 'tenant_exists', 'A tenant with this short name already exists.');
             }
-            Db::run('INSERT INTO tenants (name, slug, enrollment_key_hash, enrollment_key_enc, privacy_role) VALUES (?, ?, ?, ?, ?)', [$name, $slug, hash('sha256', $key), \Saip\Security\Secrets::encrypt($key), $privacyRole]);
+            Db::run('INSERT INTO tenants (name, slug, enrollment_key_hash, enrollment_key_enc, privacy_role, company_marker) VALUES (?, ?, ?, ?, ?, ?)', [$name, $slug, hash('sha256', $key), \Saip\Security\Secrets::encrypt($key), $privacyRole, substr(bin2hex(random_bytes(12)), 0, 24)]);
             $tid = Db::insertId();
 
             foreach (Db::all('SELECT * FROM catalog_services ORDER BY id') as $c) {

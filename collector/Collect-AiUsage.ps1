@@ -20,7 +20,7 @@ param(
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '2.3.0'
+$CollectorVersion = '2.4.0'
 . (Join-Path $PSScriptRoot 'SaipScan.ps1')   # shared scan module (hardware, software, security, services, certificates, ports)
 Add-Type -AssemblyName System.Security
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -48,7 +48,7 @@ function Get-State {
     $s = $null
     if (Test-Path $stateFile) { $s = Get-Content $stateFile -Raw | ConvertFrom-Json }
     if (-not $s) { $s = [pscustomobject]@{ collectorUuid = [guid]::NewGuid().ToString(); lastRecordId = 0; lastTimestampUtc = $null } }
-    foreach ($k in 'configVersion', 'failedSubmissions', 'lastError', 'lastInventoryUtc', 'lastConnectionsUtc') { if (-not ($s.PSObject.Properties.Name -contains $k)) { $s | Add-Member -NotePropertyName $k -NotePropertyValue $null } }
+    foreach ($k in 'companyMarker', 'configVersion', 'failedSubmissions', 'lastError', 'lastInventoryUtc', 'lastConnectionsUtc') { if (-not ($s.PSObject.Properties.Name -contains $k)) { $s | Add-Member -NotePropertyName $k -NotePropertyValue $null } }
     if (-not $s.failedSubmissions) { $s.failedSubmissions = 0 }
     return $s
 }
@@ -209,14 +209,17 @@ try {
     $apiKey = Get-ApiKey
     if (-not $apiKey) {
         $reg = @{ computer_name = $env:COMPUTERNAME; collector_uuid = $state.collectorUuid; collector_version = $CollectorVersion }
+        if ($cfg.PSObject.Properties.Name -contains 'packageBuild' -and $cfg.packageBuild) { $reg.package_build = [string]$cfg.packageBuild }
         $mac = Get-Mac; if ($mac) { $reg.mac_address = $mac }
         foreach ($kv in (Get-DeviceIdentity).GetEnumerator()) { $reg[$kv.Key] = $kv.Value }
         $r = Invoke-Saip 'POST' 'collector/register' $reg @{ 'X-Enrollment-Key' = $cfg.enrollmentKey }
+        if ($r.company_marker) { $state.companyMarker = $r.company_marker }
         Save-ApiKey $r.api_key; Save-State $state
         $apiKey = $r.api_key
         Write-Log 'INFO' "Registered as $($state.collectorUuid) (status: $($r.status))."
     }
     $auth = @{ 'X-Collector-Id' = $state.collectorUuid; 'X-Api-Key' = $apiKey }
+    if ($state.companyMarker) { $auth['X-SAIP-Company'] = [string]$state.companyMarker }   # the server refuses a submission whose marker is not its company's
 
     # --- central configuration (cached; the server is the only source of domain rules) ---
     $conf = $null

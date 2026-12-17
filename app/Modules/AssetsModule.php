@@ -46,6 +46,8 @@ final class AssetsModule extends Controller
             default => "a.state <> 'ignored'",
         };
         $pii = $this->canSeePii($req);
+        $vis = \Saip\Licensing::visibleStates($t);   // asset_discovery shows discovered and ignored, asset_management shows managed
+        $where = $vis ? "($where) AND a.state IN (" . implode(',', array_map(static fn ($x) => Db::pdo()->quote($x), $vis)) . ')' : '1 = 0';
         $rows = Db::all(
             "SELECT a.id, a.hostname, a.asset_tag, a.barcode, a.rfid, a.subtype, a.catalog_item, a.part_number, a.manufacturer, a.model, a.owner, a.cost_center, a.site, a.room, a.room_id, a.rack_id,
                     a.environment, a.use_policy, a.service_level, a.sensitivity, a.security_risk, a.regulatory_risk, a.under_change_control, a.purchase_date, a.in_service_date, a.useful_life_months,
@@ -149,6 +151,8 @@ final class AssetsModule extends Controller
             Audit::log($this->actor($req), 'asset_set_type', implode(', ', array_slice(array_column($rows, 'hostname'), 0, 5)), ['count' => count($rows), 'type' => $key], $t);
             return $this->json($res, ['changed' => count($rows), 'skipped' => 0]);
         }
+        if (in_array($action, ['adopt', 'ignore', 'restore'], true) && !\Saip\Licensing::moduleOn($t, 'asset_discovery')) throw new ApiException(403, 'module_not_licensed', 'Asset discovery is not licensed for this company.');
+        if ($action === 'adopt' && !\Saip\Licensing::moduleOn($t, 'asset_management')) throw new ApiException(403, 'module_not_licensed', 'Asset management is not licensed for this company: discovered assets cannot be adopted.');
         $rule = ['adopt' => ['discovered', 'managed'], 'ignore' => ['discovered', 'ignored'], 'restore' => ['ignored', 'discovered']][$action] ?? null;
         if (!$rule) throw new ApiException(422, 'validation_failed', 'Action must be adopt, ignore or restore.', ['action' => 'invalid']);
         $rows = Db::all('SELECT id, hostname, state FROM assets WHERE tenant_id = ? AND id IN (' . $this->in($ids) . ')', array_merge([$t], $ids));

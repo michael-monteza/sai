@@ -1,4 +1,4 @@
-# Argus shared scan module (collector 2.3.0). Dot-sourced by Collect-AiUsage.ps1 (daily, headless) and Scan-Inventory.ps1 (one-off), so a scan is written once.
+# Argus shared scan module (collector 2.4.0). Dot-sourced by Collect-AiUsage.ps1 (daily, headless) and Scan-Inventory.ps1 (one-off), so a scan is written once.
 #
 # Categories:  identity (always)  hardware  software  security  network  services  certificates  ports
 # Presets:     Quick    = identity, hardware, software
@@ -8,7 +8,7 @@
 # Never collected: Windows user names, private keys, passwords, file contents, browsing data.
 # A category that cannot run (for example BitLocker without administrator rights) is reported as skipped with a reason; that is not a failure.
 
-$script:SaipScanVersion = '2.3.0'
+$script:SaipScanVersion = '2.4.0'
 $script:SaipAllCategories = @('identity', 'hardware', 'software', 'security', 'network', 'services', 'certificates', 'ports', 'connections', 'accounts', 'roles')
 $script:SaipPresets = @{
     quick    = @('identity', 'hardware', 'software')

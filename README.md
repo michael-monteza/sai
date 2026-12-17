@@ -18,6 +18,8 @@ Argus is a multi-company web console (PHP / MariaDB) plus a small Windows collec
 | **The user guide** (what Argus is, feature tour, quick start, collector install, day-to-day use) | The **in-app Getting Started page**: sign in, click the **?** (help) button at the bottom of the sidebar, or browse to `https://your-host/#guide`. It is built into the console (`assets/app.js`, function `guide()`), so it always matches the installed version. There is no separate HTML file to host. |
 | Production go-live checklist, backups, scheduled jobs, troubleshooting | [AdminGuide-README.md](AdminGuide-README.md) |
 | Build, deploy, upgrade and roll back | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
+| Enterprise controls (modules, trials, accounts, enrollment, audit) | [docs/ADMIN-GUIDE-2.4.md](docs/ADMIN-GUIDE-2.4.md) |
+| Security overview, DPA template, sub-processors | [docs/SECURITY-WHITEPAPER.md](docs/SECURITY-WHITEPAPER.md), [docs/DPA-TEMPLATE.md](docs/DPA-TEMPLATE.md), [docs/SUBPROCESSORS.md](docs/SUBPROCESSORS.md) |
 | Step-by-step on an Ubuntu server that already runs other things | [docs/DEPLOYMENT-UBUNTU.md](docs/DEPLOYMENT-UBUNTU.md) |
 | API, roles and permissions, SIEM/webhooks, Sysmon reference | [docs/REFERENCE.md](docs/REFERENCE.md) |
 | Everything you must configure (database, secrets, keys, sign-in) | [Configuration](#configuration-database-secrets-keys-and-sign-in) below |
@@ -35,7 +37,7 @@ Argus is a multi-company web console (PHP / MariaDB) plus a small Windows collec
 - **Hardware & software inventory**: per-device hardware, installed software, updates and security posture, from the collector (daily) or scan files; an *Installed software* report.
 - **Asset record page**: each device opens on its own page (`#asset/{id}`) with tabs for details (owner, classification, warranty, asset tag), lifecycle, contracts and financial, hardware and software, security, services, certificates, ports and connections, dependencies, relationships, links and history.
 - **Suppliers & Contracts**: suppliers, warranty/support/lease/licence contracts linked to assets, and calculated book value (financial figures need `assets.financial.read`).
-- **Scans and dependencies**: collector 2.3.0 and `Scan-Inventory.ps1` share one scan module (services, certificates, listening ports, summarised connections); Argus builds a dependency map and an impact check from what it observes. Optional local-account scanning is off by default and restricted.
+- **Scans and dependencies**: collector 2.4.0 and `Scan-Inventory.ps1` share one scan module (services, certificates, listening ports, summarised connections); Argus builds a dependency map and an impact check from what it observes. Optional local-account scanning is off by default and restricted.
 - **Network Discovery**: an optional agent script finds devices that have no collector, only inside address ranges an administrator approved and recorded.
 - **Pages, not pop-ups**: records, forms and viewers open as pages with a Back link; windows are kept for confirming a deletion and for "Discard changes?".
 - **Workstations and events**: per-computer history, per-service workstation lists, searchable, filterable, server-paged event log, local-time display.
@@ -243,6 +245,14 @@ The server address must be HTTPS in production, and the workstation must trust t
 ### 9. Licence file (optional)
 
 Without a licence file a company uses only its module switches and has no asset limit. To restrict modules or asset counts, the licence issuer runs `php tools/licence-keygen.php <private key path>` once on **their own machine** (the private key never goes to a customer server), copies the resulting public key to `config/licence-public.key` (or sets `SAIP_LICENCE_PUBLIC_KEY`) on each server, and issues files with `php tools/licence-issue.php`. The platform administrator installs a file under Companies > Modules. Details in the Administrator Guide.
+
+**Modules, packs and editions (2.4.0).** What can be licensed is defined in one place, `config/modules.php`: a Foundation that is always on (dashboard, sign-in, users, companies, audit, settings, agent enrollment) and 18 modules sold as packs (AI+, Discovery+, Assets+, Security+, Accounts, Compliance+, Integrations+, Reports+). Run `php tools/licence-issue.php --list` to see the editions (Starter, Professional, Enterprise, Trial), packs and modules, then for example:
+
+```
+php tools/licence-issue.php --key=issuer.key --company="Acme Ltd" --id=LIC-2027-014 --edition=professional --packs=ai-plus,compliance-plus --expires=2027-12-31 --dry-run
+```
+
+`--dry-run` prints the entitlement sheet (what the file grants) without writing it; `--verify=file.json --key=issuer.key` checks a finished file. Modules a pack depends on are added automatically (AI+ always brings agent asset discovery). `--without`, `--features` (for example `compliance:frameworks+risks`) and `--limits` (managed_assets, discovered_assets, collectors, users, api_tokens) fine-tune a file; a trial is `--edition=trial` (30 days, small limits). Files from 2.3.x (v1, naming `assets`, `shadow_ai`, `services`, `governance`, `integrations`, `security`, `reports`) keep working: each old name expands to the modules that replaced it. A company created with **Licence required** has Foundation only until a licence file is installed; companies that already existed are not changed. The Modules page shows each module with its pack and the licence's edition, limits and restricted features.
 
 ### 10. Production checklist
 

@@ -43,3 +43,8 @@ foreach (Db::all('SELECT id, slug FROM tenants') as $t) {
         echo "{$t['slug']}: collector_heartbeats older than {$hb}d -> $n row(s)" . ($dry ? ' (dry run)' : ' deleted') . "\n";
     }
 }
+
+// Safety exports written by tools/clean-start.php are kept 30 days.
+foreach (glob(SAIP_ROOT . '/config/exports/safety-*.zip') ?: [] as $f) {
+    if (filemtime($f) < time() - 30 * 86400) { echo basename($f) . ' older than 30 days' . ($dry ? ' (dry run)' : ' deleted') . "\n"; if (!$dry) @unlink($f); }
+}

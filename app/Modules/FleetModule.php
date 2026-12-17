@@ -25,6 +25,13 @@ final class FleetModule extends Controller
         $g->post('/collectors/delete', [self::class, 'delete'])->add(new Need('collectors.delete'));
         $g->post('/collectors/{id:\d+}', [self::class, 'action'])->add(new Need('collectors.write'));
         $g->post('/enrollment/regenerate', [self::class, 'enrollment'])->add(new Need('collectors.write'));
+        $g->get('/enrollment/tokens', [self::class, 'tokens'])->add(new Need('collectors.read'));
+        $g->post('/enrollment/tokens', [self::class, 'tokenCreate'])->add(new Need('collectors.write'));
+        $g->post('/enrollment/tokens/{id:\d+}/revoke', [self::class, 'tokenRevoke'])->add(new Need('collectors.write'));
+        $g->post('/enrollment/builds/revoke', [self::class, 'buildRevoke'])->add(new Need('collectors.write'));
+        $g->get('/enrollment/enrolled', [self::class, 'enrolled'])->add(new Need('collectors.read'));
+        $g->get('/enrollment/settings', [self::class, 'enrollSettings'])->add(new Need('collectors.read'));
+        $g->post('/enrollment/settings', [self::class, 'enrollSettingsSave'])->add(new Need('collectors.write'));
         $g->get('/collector-package', [self::class, 'package'])->add(new Need('collectors.read'));
     }
 
@@ -194,7 +201,7 @@ final class FleetModule extends Controller
         $map = ['authorize' => 'authorized', 'suspend' => 'suspended', 'revoke' => 'revoked'];
         if (!isset($map[$action])) throw new ApiException(422, 'validation_failed', 'Invalid action.');
         if ($action === 'authorize' && $c['status'] === 'revoked') throw new ApiException(409, 'revoked', 'A revoked collector cannot be re-authorized; re-register it.');
-        Db::run('UPDATE collectors SET status = ? WHERE id = ?', [$map[$action], $c['id']]);
+        Db::run('UPDATE collectors SET status = ?, approved_by = IF(? = "authorized", ?, approved_by), approved_at = IF(? = "authorized", UTC_TIMESTAMP(), approved_at) WHERE id = ?', [$map[$action], $map[$action], $this->actor($req), $map[$action], $c['id']]);
         Audit::log($this->actor($req), 'collector_' . $map[$action], $c['collector_uuid'], ['computer_name' => $c['computer_name'], 'from' => $c['status']], $t, ['status' => $c['status']], ['status' => $map[$action]]);
         return $this->json($res, ['status' => $map[$action]]);
     }
@@ -268,6 +275,84 @@ final class FleetModule extends Controller
         $c['enrollmentKey'] = 'CHANGE-ME-enrollment-key';
         $c['allowInsecureHttp'] = str_starts_with($url, 'http://');
         return json_encode($c, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+    }
+
+    /** GET enrollment/tokens: the company's enrollment tokens with how many agents each has enrolled. Token values are never shown again. */
+    public function tokens(Request $req, Response $res): Response
+    {
+        $rows = Db::all("SELECT id, name, expires_at, max_uses, uses, bind_hostname, bind_serial, bind_guid, revoked, created_by, created_at, (expires_at <= UTC_TIMESTAMP()) AS expired FROM enrollment_tokens WHERE tenant_id = ? ORDER BY id DESC", [$this->tid($req)]);
+        return $this->json($res, ['tokens' => $rows]);
+    }
+
+    /** POST enrollment/tokens {name, days?, max_uses?, bind_hostname?, bind_serial?, bind_guid?}: a token that expires (default 7 days, at most 30) and has a use count. Shown once. */
+    public function tokenCreate(Request $req, Response $res): Response
+    {
+        $t = $this->tid($req); $b = $this->body($req); $e = [];
+        $name = trim((string)($b['name'] ?? '')); if ($name === '' || mb_strlen($name) > 80) $e['name'] = 'required, up to 80 characters';
+        $days = isset($b['days']) && $b['days'] !== '' ? (int)$b['days'] : 7; if ($days < 1 || $days > 30) $e['days'] = '1 to 30';
+        $max = isset($b['max_uses']) && $b['max_uses'] !== '' ? (int)$b['max_uses'] : 25; if ($max < 1 || $max > 5000) $e['max_uses'] = '1 to 5000';
+        $host = trim((string)($b['bind_hostname'] ?? '')); if ($host !== '' && \Saip\Validator::computerName($host) === null) $e['bind_hostname'] = 'invalid';
+        $serial = trim((string)($b['bind_serial'] ?? '')); if ($serial !== '' && \Saip\Validator::serial($serial) === null) $e['bind_serial'] = 'invalid';
+        $guid = trim((string)($b['bind_guid'] ?? '')); if ($guid !== '' && \Saip\Validator::uuid($guid) === null) $e['bind_guid'] = 'invalid';
+        if ($e) throw new ApiException(422, 'validation_failed', 'Check the highlighted fields.', $e);
+        $tok = 'saip_enr_' . bin2hex(random_bytes(20));
+        Db::run('INSERT INTO enrollment_tokens (tenant_id, name, token_hash, expires_at, max_uses, bind_hostname, bind_serial, bind_guid, created_by) VALUES (?,?,?,UTC_TIMESTAMP() + INTERVAL ? DAY,?,?,?,?,?)',
+            [$t, $name, hash('sha256', $tok), $days, $max, $host ?: null, $serial ?: null, $guid ?: null, $this->actor($req)]);
+        $id = Db::insertId(); Audit::log($this->actor($req), 'enrollment_token_created', $name, ['days' => $days, 'max_uses' => $max, 'bound' => (bool)($host || $serial || $guid)], $t);
+        return $this->json($res, ['id' => $id, 'token' => $tok, 'expires_in_days' => $days, 'max_uses' => $max, 'note' => 'Shown once. Put it in the agent package instead of the company key; it stops working on its own.'], 201);
+    }
+
+    /** POST enrollment/tokens/{id}/revoke {revoke_agents?}: stops the token; optionally also revokes every agent that enrolled with it. */
+    public function tokenRevoke(Request $req, Response $res, array $a): Response
+    {
+        $t = $this->tid($req); $b = $this->body($req); $tok = Db::one('SELECT id, name FROM enrollment_tokens WHERE id = ? AND tenant_id = ?', [(int)$a['id'], $t]);
+        if (!$tok) throw new ApiException(404, 'not_found', 'Unknown token.');
+        Db::run('UPDATE enrollment_tokens SET revoked = 1 WHERE id = ?', [$tok['id']]); $n = 0;
+        if (!empty($b['revoke_agents'])) $n = Db::run("UPDATE collectors SET status = 'revoked' WHERE tenant_id = ? AND enrollment_token_id = ? AND status <> 'revoked'", [$t, $tok['id']]);
+        Audit::log($this->actor($req), 'enrollment_token_revoked', $tok['name'], ['agents_revoked' => $n], $t);
+        return $this->json($res, ['status' => 'ok', 'agents_revoked' => $n]);
+    }
+
+    /** POST enrollment/builds/revoke {build}: revokes every agent enrolled from one package build (a leaked package). */
+    public function buildRevoke(Request $req, Response $res): Response
+    {
+        $t = $this->tid($req); $build = trim((string)($this->body($req)['build'] ?? ''));
+        if (!preg_match('/^[A-Za-z0-9._-]{1,40}$/', $build)) throw new ApiException(422, 'validation_failed', 'Name the package build.', ['build' => 'required']);
+        $n = Db::run("UPDATE collectors SET status = 'revoked' WHERE tenant_id = ? AND package_build = ? AND status <> 'revoked'", [$t, $build]);
+        Audit::log($this->actor($req), 'enrollment_build_revoked', $build, ['agents_revoked' => $n], $t);
+        return $this->json($res, ['status' => 'ok', 'agents_revoked' => $n]);
+    }
+
+    /** GET enrollment/enrolled: who enrolled each agent: how (token or company key), which package build, from which address, and who approved it. */
+    public function enrolled(Request $req, Response $res): Response
+    {
+        $rows = Db::all('SELECT c.id, c.computer_name, c.status, c.registered_at, c.enrolled_via, c.package_build, c.enrolled_ip, c.approved_by, c.approved_at, e.name AS token_name
+            FROM collectors c LEFT JOIN enrollment_tokens e ON e.id = c.enrollment_token_id WHERE c.tenant_id = ? ORDER BY c.id DESC LIMIT 1000', [$this->tid($req)]);
+        return $this->json($res, ['agents' => $rows]);
+    }
+
+    public function enrollSettings(Request $req, Response $res): Response
+    {
+        $r = Db::one('SELECT force_approval, legacy_key_enabled, legacy_key_until, agent_ip_allowlist, company_marker FROM tenants WHERE id = ?', [$this->tid($req)]);
+        return $this->json($res, ['force_approval' => (bool)$r['force_approval'], 'legacy_key_enabled' => (bool)$r['legacy_key_enabled'], 'legacy_key_until' => $r['legacy_key_until'], 'agent_ip_allowlist' => $r['agent_ip_allowlist'], 'company_marker' => $r['company_marker']]);
+    }
+
+    /** POST enrollment/settings {force_approval?, legacy_key_enabled?, legacy_key_days?, agent_ip_allowlist?} */
+    public function enrollSettingsSave(Request $req, Response $res): Response
+    {
+        $t = $this->tid($req); $b = $this->body($req); $set = [];
+        if (array_key_exists('force_approval', $b)) $set['force_approval'] = !empty($b['force_approval']) ? 1 : 0;
+        if (array_key_exists('legacy_key_enabled', $b)) $set['legacy_key_enabled'] = !empty($b['legacy_key_enabled']) ? 1 : 0;
+        if (array_key_exists('legacy_key_days', $b)) { $d = $b['legacy_key_days']; if ($d !== null && $d !== '' && (!ctype_digit((string)$d) || (int)$d < 1 || (int)$d > 365)) throw new ApiException(422, 'validation_failed', 'Transition period is 1 to 365 days.', ['legacy_key_days' => 'invalid']); $set['legacy_key_until'] = $d === null || $d === '' ? null : gmdate('Y-m-d H:i:s', time() + (int)$d * 86400); }
+        if (array_key_exists('agent_ip_allowlist', $b)) {
+            $list = trim((string)$b['agent_ip_allowlist']);
+            foreach (array_filter(preg_split('/[\s,;]+/', $list)) as $it) if (!filter_var($it, FILTER_VALIDATE_IP) && !preg_match('~^\d{1,3}(\.\d{1,3}){3}/([0-9]|[12][0-9]|3[0-2])$~', $it)) throw new ApiException(422, 'validation_failed', "Not an address or range: $it", ['agent_ip_allowlist' => 'invalid']);
+            $set['agent_ip_allowlist'] = $list === '' ? null : mb_substr($list, 0, 1000);
+        }
+        if (!$set) throw new ApiException(422, 'validation_failed', 'Nothing to change.');
+        Db::run('UPDATE tenants SET ' . implode(', ', array_map(static fn ($k) => "$k = ?", array_keys($set))) . ' WHERE id = ?', array_merge(array_values($set), [$t]));
+        Audit::log($this->actor($req), 'enrollment_settings_changed', null, $set, $t);
+        return $this->json($res, ['status' => 'ok']);
     }
 
     public function enrollment(Request $req, Response $res): Response

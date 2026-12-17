@@ -1,0 +1,12 @@
+ALTER TABLE collectors DROP COLUMN IF EXISTS approved_at;
+ALTER TABLE collectors DROP COLUMN IF EXISTS approved_by;
+ALTER TABLE collectors DROP COLUMN IF EXISTS enrolled_ip;
+ALTER TABLE collectors DROP COLUMN IF EXISTS package_build;
+ALTER TABLE collectors DROP COLUMN IF EXISTS enrollment_token_id;
+ALTER TABLE collectors DROP COLUMN IF EXISTS enrolled_via;
+ALTER TABLE tenants DROP COLUMN IF EXISTS company_marker;
+ALTER TABLE tenants DROP COLUMN IF EXISTS agent_ip_allowlist;
+ALTER TABLE tenants DROP COLUMN IF EXISTS legacy_key_until;
+ALTER TABLE tenants DROP COLUMN IF EXISTS legacy_key_enabled;
+ALTER TABLE tenants DROP COLUMN IF EXISTS force_approval;
+DROP TABLE IF EXISTS enrollment_tokens;
